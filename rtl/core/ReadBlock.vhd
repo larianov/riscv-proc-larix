@@ -22,18 +22,18 @@ begin
             if addr_2_bits = "00" then
                 ReadData <= Memory_Data;
             end if;
-        elsif funct3 = "000" then       -- LB (sign-extend)
+        elsif funct3 = "000" then       -- LB 
             temp_addr := TO_INTEGER(UNSIGNED(addr_2_bits));
             ReadData  <= (23 downto 0 => Memory_Data(temp_addr * 8 + 7)) & Memory_Data(temp_addr * 8 + 7 downto temp_addr * 8);
-        elsif funct3 = "100" then       -- LBU (zero-extend)
+        elsif funct3 = "100" then       -- LBU
             temp_addr := TO_INTEGER(UNSIGNED(addr_2_bits));
             ReadData  <= (23 downto 0 => '0') & Memory_Data(temp_addr * 8 + 7 downto temp_addr * 8);
-        elsif funct3 = "001" then       -- LH (sign-extend)
+        elsif funct3 = "001" then       -- LH 
             if addr_2_bits = "00" or addr_2_bits = "10" then
                 temp_addr := TO_INTEGER(UNSIGNED(addr_2_bits));
                 ReadData  <= (15 downto 0 => Memory_Data(temp_addr * 8 + 15)) & Memory_Data((temp_addr + 1) * 8 + 7 downto (temp_addr + 1) * 8) & Memory_Data((temp_addr) * 8 + 7 downto (temp_addr) * 8);
             end if;
-        elsif funct3 = "101" then       -- LHU (zero-extend)
+        elsif funct3 = "101" then       -- LHU 
             if addr_2_bits = "00" or addr_2_bits = "10" then
                 temp_addr := TO_INTEGER(UNSIGNED(addr_2_bits));
                 ReadData  <= (15 downto 0 => '0') & Memory_Data((temp_addr + 1) * 8 + 7 downto (temp_addr + 1) * 8) & Memory_Data((temp_addr) * 8 + 7 downto (temp_addr) * 8);

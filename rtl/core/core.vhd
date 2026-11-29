@@ -9,6 +9,7 @@ entity core is
         irq                : in  std_logic;
         instr              : in  std_logic_vector(31 downto 0);
         PC                 : out std_logic_vector(31 downto 0);
+        PC_OLD             : out std_logic_vector(31 downto 0);
         Illegal            : out std_logic;
         rez                : out std_logic_vector(31 downto 0);
         OUT_OF_MEMORY_DATA : in  std_logic_vector(31 downto 0);
@@ -41,7 +42,10 @@ architecture RTL of core is
     signal FlushE      : std_logic;
     signal ValidE      : std_logic;
     signal FlushM_C    : std_logic;
-
+    signal REZW        : std_logic_vector(31 downto 0);
+    signal funct3W     : std_logic_vector(2 downto 0);
+    
+    
 begin
     DataPath_inst : entity work.DataPath
         port map(
@@ -72,7 +76,10 @@ begin
             funct3M      => funct3M,
             FlushE_C     => FlushE,
             ValidE       => ValidE,
-            FlushM_C     => FlushM_C
+            FlushM_C     => FlushM_C,
+            PC_OLD       => PC_OLD,
+            rezW         => REZW,
+            funct3W      => funct3W
         );
 
     controlblock_inst : entity work.controlblock
@@ -115,8 +122,8 @@ begin
     ReadBlock_inst : entity work.ReadBlock
         port map(
             Memory_Data => OUT_OF_MEMORY_DATA,
-            addr_2_bits => temp_res(1 downto 0),
-            funct3      => funct3M,
+            addr_2_bits => REZW(1 downto 0),
+            funct3      => funct3w,
             ReadData    => READDATA
         );
     rez <= temp_res;

@@ -3,11 +3,15 @@
 --
 -- Spec: README "unifiedmem" + "Boot and memory map".
 --   F1 initial contents = the hex file (one word per line), rest 0
---   F2 instr_out (by PC) and RD (by address) are asynchronous reads of the same array
+--   F2 instr_out (by PC) and RD (by address) are synchronous (registered) reads of the same
+--      array: each rising edge loads the word at the PC / address present before the edge;
+--      between edges both outputs hold
 --   F3 word index = (byte address / 4) mod size: the 0x8000_0000 base and byte offset don't matter
 --   F4 write on the rising edge: each WE(i) = 1 replaces byte lane i with wD lane i, other lanes keep
---   F5 WE = 0000 writes nothing; before the edge, reads still show the old value
+--   F5 WE = 0000 writes nothing; a write is visible on both ports from the next read edge on
 --   F6 a data write is visible on the instruction port (one array, self-modifying code)
+--   Read-during-write (same edge, same word): not specified, so both the old and the new word
+--      are accepted on both ports (anything else, e.g. a half-merged word, is an error)
 --
 -- Checking: shadow array loaded by the testbench from the same file, updated lane by lane.
 -- wD is 'X' while WE = 0000, so sampling it at the wrong time is visible.
@@ -87,25 +91,50 @@ begin
             return std_logic_vector(RAM_BASE + to_unsigned(off, 32));
         end function;
 
+        variable n_hold, n_rdw_old, n_rdw_new : natural := 0;
+
+        -- present p / a mid-cycle: the outputs must hold until the edge (F2), right after the
+        -- edge they show the model words
         procedure read_check(p, a : word_t; corrupt : boolean := false) is
-            variable exp : word_t := model(idx(a));
+            variable exp    : word_t := model(idx(a));
+            variable prev_d : word_t := RD;
+            variable prev_i : word_t := instr;
         begin
             PC   <= p;
             addr <= a;
             wait for C_TCO;
+            tb_check_equal(RD, prev_d, "data port must hold until the edge at " & to_str(a));
+            tb_check_equal(instr, prev_i, "instr port must hold until the edge at " & to_str(p));
+            if prev_d /= exp or prev_i /= model(idx(p)) then n_hold := n_hold + 1; end if;
+            wait until rising_edge(clk);
+            wait for C_TCO;
             if corrupt then exp := not exp; end if;
             tb_check_equal(RD, exp, "data port at " & to_str(a));
             tb_check_equal(instr, model(idx(p)), "instr port at " & to_str(p));
+            wait until falling_edge(clk);
         end procedure;
 
-        procedure write_mem(a : word_t; d : word_t; en : std_logic_vector(3 downto 0)) is
+        procedure check_rdw(got, old_w, new_w : word_t; port_name : string; a : word_t) is
         begin
-            wait until falling_edge(clk);          -- start mid-cycle: exactly one rising edge follows
+            if got = old_w then
+                n_rdw_old := n_rdw_old + 1;
+            elsif got = new_w then
+                n_rdw_new := n_rdw_new + 1;
+            else
+                tb_error(port_name & " during a write to " & to_str(a) & ": got " & to_str(got) &
+                         ", expected the old " & to_str(old_w) & " or the new " & to_str(new_w));
+            end if;
+        end procedure;
+
+        -- write mid-cycle (exactly one rising edge with WE), PC on the same word; then the new
+        -- word must be read back on both ports
+        procedure write_mem(a : word_t; d : word_t; en : std_logic_vector(3 downto 0)) is
+            variable old_w : word_t := model(idx(a));
+        begin
             addr <= a;
+            PC   <= a;
             wD   <= d;
             WE   <= en;
-            wait for C_TCO;
-            tb_check_equal(RD, model(idx(a)), "old value must stay until the edge at " & to_str(a));
             wait until rising_edge(clk);
             for i in 0 to 3 loop
                 if en(i) = '1' then
@@ -117,15 +146,17 @@ begin
             WE <= "0000" after C_TCO;
             wD <= (others => 'X') after C_TCO;
             wait for C_TCO;
-            read_check(a, a);                      -- visible on both ports right after the edge
+            check_rdw(RD, old_w, model(idx(a)), "data port", a);
+            check_rdw(instr, old_w, model(idx(a)), "instr port", a);
+            wait until falling_edge(clk);
+            read_check(a, a);                      -- visible on both ports on the next edge
         end procedure;
 
         variable a : word_t;
     begin
         rnd.seed(G_SEED);
         tb_info("unifiedmem_tb seed=" & integer'image(G_SEED) & " file=" & G_FILE);
-        wait until rising_edge(clk);
-        wait for C_TCO;
+        wait until falling_edge(clk);             -- every operation starts mid-cycle
 
         tb_info("T1: preloaded contents on both ports, wraparound, base ignored");
         tb_check_equal(model(0), x"00500093", "program.hex word 0");
@@ -157,6 +188,8 @@ begin
         end loop;
         tb_set_verbose(true);
         tb_check(we_seen = x"FFFF", "coverage: every WE combination, seen " & to_str(we_seen));
+        tb_check(n_hold > 100, "coverage: hold check with a different word pending, " & integer'image(n_hold));
+        tb_info("read-during-write seen: old word " & integer'image(n_rdw_old) & ", new word " & integer'image(n_rdw_new));
 
         if G_INJECT then
             tb_expect_errors(1, "E1: wrong memory prediction must be caught");

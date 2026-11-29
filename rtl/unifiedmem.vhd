@@ -22,7 +22,6 @@ end entity unifiedmem;
 
 architecture RTL of unifiedmem is
     type   mem_arr is array (0 to size - 1) of std_logic_vector(31 downto 0);
-    signal PC_4    : integer                     := 0;
     signal index   : integer range 0 to size - 1 := 0;
     impure function ParseFile(file_S : string)
     return mem_arr is
@@ -48,11 +47,6 @@ architecture RTL of unifiedmem is
 
     signal uni_mem : mem_arr := ParseFile(file_S);
 begin
-    PC_4  <= TO_INTEGER(SHIFT_RIGHT((UNSIGNED(PC)), 2)) mod size;
-    process(PC_4, uni_mem)
-    begin
-        instr_out <= uni_mem(PC_4);
-    end process;
     process(clk)
         variable temp_we : std_logic_vector(31 downto 0) := (others => '0');
     begin
@@ -73,8 +67,9 @@ begin
                 end if;
                 uni_mem(index) <= temp_we;
             end if;
+            instr_out <= uni_mem(TO_INTEGER(SHIFT_RIGHT((UNSIGNED(PC)), 2)) mod size);
+            RD    <= uni_mem(index);
         end if;
     end process;
     index <= TO_INTEGER(SHIFT_RIGHT((UNSIGNED(address)), 2)) mod size;
-    RD    <= uni_mem(index);
 end architecture RTL;

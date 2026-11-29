@@ -4,6 +4,8 @@ use ieee.numeric_std.all;
 
 -- Full cpu: boot.hex (lui x5,0x80000 ; jalr x0,0(x5)) jumps to hex.hex in RAM at 0x8000_0000,
 -- which computes fib(20) into a0 (x10) and halts with beq x0,x0,0 at 0x8000_0024.
+-- Memories are synchronous: dut.PC_s is the address presented to them (one word ahead),
+-- dut.PC_FOR_MMIO is the fetch-stage PC (core PC_OLD), used for the halt check.
 entity cpu_fib_tb is
 end entity;
 
@@ -33,7 +35,7 @@ begin
     end process;
 
     process
-        alias PC is <<signal .cpu_fib_tb.dut.PC_s : std_logic_vector(31 downto 0)>>;
+        alias PC is <<signal .cpu_fib_tb.dut.PC_FOR_MMIO : std_logic_vector(31 downto 0)>>;
         variable in_halt : natural := 0;
     begin
         wait for 20 ns;

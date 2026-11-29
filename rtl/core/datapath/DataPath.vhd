@@ -16,6 +16,7 @@ entity DataPath is
         Zero         : out STD_LOGIC;
         REZ          : out std_logic_vector(31 downto 0);
         PC           : out std_logic_vector(31 downto 0);
+        PC_OLD       : out std_logic_vector(31 downto 0);
         ReadData     : in  std_logic_vector(31 downto 0);
         Result_Src   : in  std_logic_vector(1 downto 0);
         WD           : out std_logic_vector(31 downto 0);
@@ -30,7 +31,9 @@ entity DataPath is
         funct3M      : out std_logic_vector(2 downto 0);
         FlushE_C     : out STD_LOGIC;
         ValidE       : out std_logic;
-        FlushM_C     : out std_logic
+        FlushM_C     : out std_logic;
+        funct3W      : out std_logic_vector(2 downto 0);
+        rezW         : out std_logic_vector(31 downto 0)
     );
 end entity DataPath;
 
@@ -534,19 +537,6 @@ begin
             q   => RD2M
         );
 
-    flopenrc_inst_READdata : entity work.flopenrc
-        generic map(
-            WIDTH => 32
-        )
-        port map(
-            clk => clk,
-            rst => rst,
-            clr => '0',
-            en  => '1',
-            d   => ReadData,
-            q   => ReadDataW
-        );
-
     flopenrc_inst_ALu_W : entity work.flopenrc
         generic map(
             WIDTH => 32
@@ -645,7 +635,11 @@ begin
     FlushM_C     <= FlushM;
     WD           <= RD2M;
     instrD_DATAP <= instrD;
-    PC           <= PCF;
+    ReadDataW    <= ReadData;
+    PC           <= PCF when StallF = '0' or rst = '1' else PC_Next_F;
+    PC_OLD       <= PCF;
+    funct3W      <= instrW(14 downto 12);
+    rezW         <= Alu_Result_W;
     REZ          <= Alu_Result_M;
     funct3M      <= instrM(14 downto 12);
     StallF       <= not StallFT;

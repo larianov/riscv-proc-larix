@@ -15,6 +15,9 @@
 --      wrong-path fetches after the jal included), the handler is
 --      entered within C_MAX_LAT cycles (the pipeline may delay a trap, not lose it)
 --   F7 a handler entry needs irq: the first fetch from mtvec follows a cycle with irq = 1
+-- Memory interface: synchronous (registered) instruction ROM. The core's PC port is the
+-- address presented to it, instr is the word at the PC of the previous rising edge, and
+-- PC_OLD is the fetch-stage PC; "PC" in the checks below is PC_OLD (fetch stage).
 --
 -- Program (ROM at 0x1000, fed by the testbench):
 --   setup   mtvec = 0x1100, mie.MEIE = 1, mstatus.MIE = 1
@@ -80,8 +83,9 @@ architecture sim of core_irq_tb is
     signal done    : boolean := false;
     signal rst     : std_logic := '1';
     signal irq     : std_logic := '0';
-    signal instr   : word_t;
-    signal PC      : word_t;
+    signal instr   : word_t := x"00000013";
+    signal PC      : word_t;              -- PC_OLD of the core: fetch-stage PC
+    signal fetch_a : word_t;              -- PC of the core: address presented to the ROM
     signal Illegal : std_logic;
     signal rez, WD : word_t;
     signal WE      : std_logic_vector(3 downto 0);
@@ -91,22 +95,24 @@ begin
     clock    : tb_clock(clk, C_PERIOD, run);
     watchdog : tb_watchdog(done, 2 ms);
 
-    fetch : process(PC)
+    fetch : process(clk)                  -- synchronous ROM: 1 cycle read latency
         variable a : natural;
     begin
-        instr <= x"00000013";
-        if PC(31 downto 16) = x"0000" then
-            a := to_integer(unsigned(PC(15 downto 0)));
-            if a >= 16#1000# and a < 16#1000# + 4 * MAIN'length then
-                instr <= MAIN((a - 16#1000#) / 4);
-            elsif a >= 16#1100# and a < 16#1100# + 4 * HANDLER'length then
-                instr <= HANDLER((a - 16#1100#) / 4);
+        if rising_edge(clk) then
+            instr <= x"00000013";
+            if fetch_a(31 downto 16) = x"0000" then
+                a := to_integer(unsigned(fetch_a(15 downto 0)));
+                if a >= 16#1000# and a < 16#1000# + 4 * MAIN'length then
+                    instr <= MAIN((a - 16#1000#) / 4);
+                elsif a >= 16#1100# and a < 16#1100# + 4 * HANDLER'length then
+                    instr <= HANDLER((a - 16#1100#) / 4);
+                end if;
             end if;
         end if;
     end process fetch;
 
     dut : entity work.core
-        port map(rst => rst, clk => clk, irq => irq, instr => instr, PC => PC, Illegal => Illegal,
+        port map(rst => rst, clk => clk, irq => irq, instr => instr, PC => fetch_a, PC_OLD => PC, Illegal => Illegal,
                  rez => rez, OUT_OF_MEMORY_DATA => x"00000000", WD => WD, WE => WE);
 
     check : process
@@ -258,6 +264,7 @@ begin
         wait until falling_edge(clk);
         wait until falling_edge(clk);
         tb_check_equal(PC, x"00001000", "reset vector");
+        tb_check_equal(fetch_a, x"00001000", "fetch address during reset = reset vector");
         rst <= '0';
 
         tb_info("T1: irq held during setup (MIE/MEIE still 0)");

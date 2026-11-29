@@ -28,7 +28,7 @@
 -- Checking: the register writes the program must make, in program order (from the listing
 -- above, not from the RTL), compared with the register file write port. The cpu has no retire
 -- port, so the write port and the PC are read with VHDL-2008 external names (white-box, read
--- only). No timing is assumed (pipeline latency, stalls and flushes are free); a missing,
+-- only; PC = fetch-stage PC, the memories are synchronous). No timing is assumed (pipeline latency, stalls and flushes are free); a missing,
 -- extra, duplicated or wrong write fails, and so does a run that does not finish in time.
 -- Not checked: RezOUT (M-stage ALU result, no architectural meaning in a pipeline) and Illegal
 -- (decode-stage flag, also set for pipeline bubbles; see controlblock_tb).
@@ -87,7 +87,10 @@ begin
         port map(clk => clk, rst => rst, Illegal => Illegal, irq => '0', RezOUT => rez);
 
     stimulus : process
-        alias PC      is <<signal .cpu_boot_tb.dut.PC_s : std_logic_vector(31 downto 0)>>;
+        -- fetch-stage PC (core PC_OLD); dut.PC_s is the address presented to the synchronous
+        -- memories, one word ahead
+        alias PC      is <<signal .cpu_boot_tb.dut.PC_FOR_MMIO : std_logic_vector(31 downto 0)>>;
+        alias PC_mem  is <<signal .cpu_boot_tb.dut.PC_s : std_logic_vector(31 downto 0)>>;
         alias rf_we   is <<signal .cpu_boot_tb.dut.core_inst.DataPath_inst.riscvregfile_inst.write_en : std_logic>>;
         alias rf_idx  is <<signal .cpu_boot_tb.dut.core_inst.DataPath_inst.riscvregfile_inst.write_idx : std_logic_vector(4 downto 0)>>;
         alias rf_data is <<signal .cpu_boot_tb.dut.core_inst.DataPath_inst.riscvregfile_inst.write_In : std_logic_vector(31 downto 0)>>;
@@ -104,6 +107,7 @@ begin
             wait until falling_edge(clk);
             wait until falling_edge(clk);
             tb_check_equal(PC, x"00001000", pass & ": PC during reset");
+            tb_check_equal(PC_mem, x"00001000", pass & ": memory fetch address during reset");
             rst <= '0';
             loop
                 wait until falling_edge(clk);       -- the register file writes on this edge

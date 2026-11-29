@@ -13,13 +13,13 @@ entity bootrom is
         PC        : in  std_logic_vector(31 downto 0);
         address   : in  std_logic_vector(31 downto 0);
         RD        : out std_logic_vector(31 downto 0);
+        clk       : in  std_logic;
         instr_out : out std_logic_vector(31 downto 0)
     );
 end entity bootrom;
 
 architecture RTL of bootrom is
-    type   mem_arr is array (0 to size - 1) of std_logic_vector(31 downto 0);
-    signal PC_4    : integer := 0;
+    type mem_arr is array (0 to size - 1) of std_logic_vector(31 downto 0);
     impure function ParseFile(file_S : string)
     return mem_arr is
         variable loc_arr : mem_arr := (others => (others => '0'));
@@ -44,13 +44,12 @@ architecture RTL of bootrom is
 
     signal uni_mem : mem_arr := ParseFile(file_S);
 begin
-    PC_4 <= TO_INTEGER(SHIFT_RIGHT((UNSIGNED(PC)), 2)) mod size;
-    process(PC_4, uni_mem)
+
+    clocking : process(clk) is
     begin
-        instr_out <= uni_mem(PC_4);
-    end process;
-    process(address, uni_mem)
-    begin
-        RD <= uni_mem(TO_INTEGER(SHIFT_RIGHT((UNSIGNED(address)), 2)) mod size);
-    end process;
+        if rising_edge(clk) then
+            instr_out <= uni_mem(TO_INTEGER(SHIFT_RIGHT((UNSIGNED(PC)), 2)) mod size);
+            RD        <= uni_mem(TO_INTEGER(SHIFT_RIGHT((UNSIGNED(address)), 2)) mod size);
+        end if;
+    end process clocking;
 end architecture RTL;

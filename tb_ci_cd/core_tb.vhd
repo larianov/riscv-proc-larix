@@ -18,6 +18,11 @@
 --   F6 illegal instructions are no-ops: no register write, no store, PC + 4
 --   F7 x0 stays 0 (random rd includes x0)
 --   F8 reset: PC = 0x0000_1000, fetch advances one word per cycle right after reset
+--   F10 synchronous memory interface (instruction and data memories are registered BRAMs):
+--      PC is the fetch address presented to the memory, instr is the word at the PC of the
+--      previous rising edge; PC_OLD is the fetch-stage PC (the address of the word on instr
+--      now). During reset PC = PC_OLD = 0x0000_1000, so the first instruction is ready when
+--      reset drops. Load data (OUT_OF_MEMORY_DATA) is the word at the rez of the previous edge.
 --   F9 the program finishes (no deadlock) and CPI stays < 3
 -- Not checked here: the Illegal flag (decode-stage signal, also set for bubbles; covered by
 -- controlblock_tb), rez outside store cycles, the per-cycle PC (speculative fetch).
@@ -62,8 +67,9 @@ architecture sim of core_tb is
     signal run     : boolean := true;
     signal done    : boolean := false;
     signal rst     : std_logic := '1';
-    signal instr   : word_t;
-    signal PC      : word_t;
+    signal instr   : word_t := NOP;
+    signal PC      : word_t;              -- PC_OLD of the core: fetch-stage PC
+    signal fetch_a : word_t;              -- PC of the core: address presented to the memory
     signal Illegal : std_logic;
     signal rez     : word_t;
     signal WE      : std_logic_vector(3 downto 0);
@@ -135,13 +141,22 @@ begin
     clock    : tb_clock(clk, C_PERIOD, run);
     watchdog : tb_watchdog(done, 2 ms);
 
-    -- instruction fetch: combinational ROM at BASE, nop elsewhere
-    instr <= rom((to_integer(unsigned(PC)) - BASE) / 4)
-             when unsigned(PC) >= BASE and unsigned(PC) < BASE + 4 * ROM_SIZE else NOP;
-    mem_rd <= mem_word(rez);
+    -- F10: synchronous memories (registered read, 1 cycle): instruction ROM at BASE (nop
+    -- elsewhere) addressed by the core's PC port, data memory addressed by rez
+    memory : process(clk)
+    begin
+        if rising_edge(clk) then
+            if unsigned(fetch_a) >= BASE and unsigned(fetch_a) < BASE + 4 * ROM_SIZE then
+                instr <= rom((to_integer(unsigned(fetch_a)) - BASE) / 4);
+            else
+                instr <= NOP;
+            end if;
+            mem_rd <= mem_word(rez);
+        end if;
+    end process memory;
 
     dut : entity work.core
-        port map(rst => rst, clk => clk, instr => instr, PC => PC, Illegal => Illegal, rez => rez,
+        port map(rst => rst, clk => clk, instr => instr, PC => fetch_a, PC_OLD => PC, Illegal => Illegal, rez => rez,
                  OUT_OF_MEMORY_DATA => mem_rd, WD => WD, WE => WE, irq => '0');
 
     ---------------------------------------------------------------- program generator
@@ -599,12 +614,14 @@ begin
         wait until model_ready;
         wait until falling_edge(clk);
         wait until falling_edge(clk);
-        tb_check_equal(PC, x"00001000", "PC during reset (reset vector)");
+        tb_check_equal(PC, x"00001000", "PC_OLD during reset (reset vector)");
+        tb_check_equal(fetch_a, x"00001000", "PC (fetch address) during reset: reset vector read before reset drops");
         wait until rising_edge(clk);
         rst <= '0' after C_TCO;
         wait until rising_edge(clk);
         wait for C_TCO;
-        tb_check_equal(PC, x"00001004", "PC one cycle after reset (first fetch done)");
+        tb_check_equal(PC, x"00001004", "PC_OLD one cycle after reset (first fetch done)");
+        tb_check_equal(fetch_a, x"00001008", "PC (fetch address) one cycle after reset: one word ahead of PC_OLD");
 
         -- run until every expected write / store has been seen; a stuck pipeline ends here
         while not (reg_q.is_empty and st_q.is_empty) loop

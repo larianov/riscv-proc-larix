@@ -1,10 +1,12 @@
 --------------------------------------------------------------------------------
--- bootrom_tb : self-checking testbench for bootrom (64-word ROM, combinational reads)
+-- bootrom_tb : self-checking testbench for bootrom (64-word ROM, synchronous reads)
 --
 -- Spec: README "bootrom" + "Boot and memory map".
 --   F1 contents = boot.hex, one word per line, rest 0; word 0 = 800002B7 (lui x5,0x80000),
 --      word 1 = 00028067 (jalr x0,0(x5))
---   F2 two independent asynchronous ports: instr_out by PC, RD by address
+--   F2 two independent synchronous (registered) ports: on each rising edge instr_out takes
+--      the word at PC and RD the word at address; between edges both outputs hold (an address
+--      change is not visible before the next edge)
 --   F3 word index = (byte address / 4) mod size: byte offset ignored, wraps after 64 words
 --
 -- Checking: the testbench reads boot.hex itself into a model array, and the two boot
@@ -30,7 +32,8 @@ end entity bootrom_tb;
 architecture sim of bootrom_tb is
     subtype word_t is std_logic_vector(31 downto 0);
     constant C_SIZE   : positive := 64;
-    constant C_SETTLE : time := 1 ns;
+    constant C_PERIOD : time := 10 ns;
+    constant C_TCO    : time := 1 ns;
     type mem_t is array (0 to C_SIZE - 1) of word_t;
 
     impure function load_hex(name : string) return mem_t is
@@ -53,15 +56,18 @@ architecture sim of bootrom_tb is
 
     signal PC, addr  : word_t := (others => '0');
     signal RD, instr : word_t;
+    signal clk       : std_logic;
+    signal run       : boolean := true;
     signal done      : boolean := false;
 
     shared variable rnd : tb_rand_t;
 begin
+    clock    : tb_clock(clk, C_PERIOD, run);
     watchdog : tb_watchdog(done, 1 ms);
 
     dut : entity work.bootrom
         generic map(file_S => G_FILE, size => C_SIZE)
-        port map(PC => PC, address => addr, RD => RD, instr_out => instr);
+        port map(PC => PC, address => addr, RD => RD, clk => clk, instr_out => instr);
 
     stimulus : process
         variable n_wrap, n_unaligned : natural := 0;
@@ -71,12 +77,25 @@ begin
             return MODEL((to_integer(unsigned(a(31 downto 2))) mod C_SIZE));
         end function;
 
+        -- present p / a mid-cycle, check the outputs still hold the previous words (F2), then
+        -- check the new words right after the next rising edge
+        variable prev_i, prev_d : word_t;
+        variable n_hold : natural := 0;
+
         procedure check_ports(p, a : word_t; corrupt : boolean := false) is
             variable exp : word_t := expect_at(a);
         begin
+            wait until falling_edge(clk);
+            prev_i := instr;
+            prev_d := RD;
             PC   <= p;
             addr <= a;
-            wait for C_SETTLE;
+            wait for C_TCO;
+            tb_check_equal(instr, prev_i, "instr port must hold until the edge (PC " & to_str(p) & ")");
+            tb_check_equal(RD, prev_d, "data port must hold until the edge (address " & to_str(a) & ")");
+            if prev_i /= expect_at(p) or prev_d /= exp then n_hold := n_hold + 1; end if;
+            wait until rising_edge(clk);
+            wait for C_TCO;
             if corrupt then exp := not exp; end if;
             tb_check_equal(instr, expect_at(p), "instr port at PC " & to_str(p));
             tb_check_equal(RD, exp, "data port at address " & to_str(a));
@@ -115,6 +134,7 @@ begin
         end loop;
         tb_set_verbose(true);
         tb_check(n_wrap > 0 and n_unaligned > 0, "coverage: wrap / unaligned");
+        tb_check(n_hold > 100, "coverage: hold check with a different word pending, " & integer'image(n_hold));
 
         if G_INJECT then
             tb_expect_errors(1, "E1: wrong ROM prediction must be caught");
@@ -123,6 +143,7 @@ begin
         end if;
 
         done <= true;
+        run  <= false;
         tb_finish;
         wait;
     end process stimulus;
