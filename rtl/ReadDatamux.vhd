@@ -4,13 +4,13 @@ use ieee.numeric_std.all;
 
 entity ReadDatamux is
     port(
-        S : in std_logic_vector(2 downto 0);
-        MEMRAM : in std_logic_vector(31 downto 0);
-        MEMROM : in std_logic_vector(31 downto 0);
-        UART : in std_logic_vector(31 downto 0);
-        PLIC : in std_logic_vector(31 downto 0);
-        CLINT : in std_logic_vector(31 downto 0);
-        GPIO : in std_logic_vector(31 downto 0);
+        S        : in  std_logic_vector(2 downto 0);
+        MEMRAM   : in  std_logic_vector(31 downto 0);
+        MEMROM   : in  std_logic_vector(31 downto 0);
+        UART     : in  std_logic_vector(31 downto 0);
+        PLIC     : in  std_logic_vector(31 downto 0);
+        CLINT    : in  std_logic_vector(31 downto 0);
+        GPIO     : in  std_logic_vector(31 downto 0);
         ReadData : out std_logic_vector(31 downto 0)
     );
 end entity ReadDatamux;

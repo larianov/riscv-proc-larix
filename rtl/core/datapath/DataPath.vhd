@@ -3,100 +3,98 @@ use ieee.std_logic_1164.all;
 
 entity DataPath is
     port(
-        clk : in std_logic;
-        rst : in std_logic;
-        PC_Src : in std_logic_vector(1 downto 0);
-        ImmSrc : in std_logic_vector(2 downto 0);
-        instr : in std_logic_vector(31 downto 0);
+        clk          : in  std_logic;
+        rst          : in  std_logic;
+        PC_Src       : in  std_logic_vector(1 downto 0);
+        ImmSrc       : in  std_logic_vector(2 downto 0);
+        instr        : in  std_logic_vector(31 downto 0);
         instrD_DATAP : out std_logic_vector(31 downto 0);
-        AluSRCA : std_logic_vector(1 downto 0);
-        AluSrcB : in std_logic;
-        alu_control : in std_logic_vector(3 downto 0);
-        RegWrite : in STD_LOGIC;
-        Zero : out STD_LOGIC;
-        REZ : out std_logic_vector(31 downto 0);
-        PC : out std_logic_vector(31 downto 0);
-        ReadData : in std_logic_vector(31 downto 0);
-        Result_Src : in std_logic_vector(1 downto 0);
-        WD : out std_logic_vector(31 downto 0);
-        JalrReg : in std_logic;
-        TRAP : in std_logic;
-        CSRwrite : in std_logic;
-        CSRop : in std_logic_vector(1 downto 0);
-        MIE : out std_logic;
-        MEIE : out std_logic;
-        MRET : in std_logic;
-        irq : in std_logic;
-        funct3M : out std_logic_vector(2 downto 0);
-        FlushE_C : out STD_LOGIC;
-        ValidE : out std_logic;
-        FlushM_C : out std_logic
+        AluSRCA      :     std_logic_vector(1 downto 0);
+        AluSrcB      : in  std_logic;
+        alu_control  : in  std_logic_vector(3 downto 0);
+        RegWrite     : in  STD_LOGIC;
+        Zero         : out STD_LOGIC;
+        REZ          : out std_logic_vector(31 downto 0);
+        PC           : out std_logic_vector(31 downto 0);
+        ReadData     : in  std_logic_vector(31 downto 0);
+        Result_Src   : in  std_logic_vector(1 downto 0);
+        WD           : out std_logic_vector(31 downto 0);
+        JalrReg      : in  std_logic;
+        TRAP         : in  std_logic;
+        CSRwrite     : in  std_logic;
+        CSRop        : in  std_logic_vector(1 downto 0);
+        MIE          : out std_logic;
+        MEIE         : out std_logic;
+        MRET         : in  std_logic;
+        irq          : in  std_logic;
+        funct3M      : out std_logic_vector(2 downto 0);
+        FlushE_C     : out STD_LOGIC;
+        ValidE       : out std_logic;
+        FlushM_C     : out std_logic
     );
 end entity DataPath;
 
 architecture RTL of DataPath is
     constant zeros : std_logic_vector(31 downto 0) := (others => '0');
-    
-    signal ForwardAE :  std_logic_vector(1 downto 0);
-    signal ForwardBE :  std_logic_vector(1 downto 0);
-    signal StallFT : std_logic;
-    signal StallF : std_logic;
-    signal StallDT : std_logic;
-    signal StallD : std_logic;
-    signal FlushD : std_logic;
-    signal FlushE : std_logic;
-    signal ResultW : std_logic_vector(31 downto 0);
-    signal PCPlus4M : std_logic_vector(31 downto 0);
-    signal ReadDataW : std_logic_vector(31 downto 0);
-    signal Alu_Result_W : std_logic_vector(31 downto 0);
-    signal PCPlus4W : std_logic_vector(31 downto 0);
-    signal RD2M : std_logic_vector(31 downto 0);
-    signal instrD : std_logic_vector(31 downto 0);
-    signal Alu_Result_E : std_logic_vector(31 downto 0);
-    signal Alu_Result_M : std_logic_vector(31 downto 0);    
-    signal RD1D : std_logic_vector(31 downto 0);
-    signal RD1E : std_logic_vector(31 downto 0);
-    signal RD2D : std_logic_vector(31 downto 0);
-    signal RD2E : std_logic_vector(31 downto 0);
-    signal PCF : STD_LOGIC_VECTOR(31 downto 0) := (others => '0'); 
-    signal ImmExtD : std_logic_vector(31 downto 0) := (others => '0');
-    signal PCPlus4F : STD_LOGIC_VECTOR(31 downto 0) := (others => '0'); 
-    signal PCPlus4D : std_logic_vector(31 downto 0);
-    signal PCD : std_logic_vector(31 downto 0);
-    signal PCE : std_logic_vector(31 downto 0);
-    signal ImmExtE : std_logic_vector(31 downto 0);
-    signal PCPlus4E : std_logic_vector(31 downto 0);
-    signal PC_NEXT_OFFSET_E : std_logic_vector(31 downto 0) := (others => '0');
-    signal SrcAE : std_logic_vector(31 downto 0);
-    signal SRcBE : std_logic_vector(31 downto 0);
-    signal PC_Next_F : std_logic_vector(31 downto 0) := (others => '0');
-    signal PCtarget_E : std_logic_vector(31 downto 0) := (others => '0');
+
+    signal ForwardAE             : std_logic_vector(1 downto 0);
+    signal ForwardBE             : std_logic_vector(1 downto 0);
+    signal StallFT               : std_logic;
+    signal StallF                : std_logic;
+    signal StallDT               : std_logic;
+    signal StallD                : std_logic;
+    signal FlushD                : std_logic;
+    signal FlushE                : std_logic;
+    signal ResultW               : std_logic_vector(31 downto 0);
+    signal PCPlus4M              : std_logic_vector(31 downto 0);
+    signal ReadDataW             : std_logic_vector(31 downto 0);
+    signal Alu_Result_W          : std_logic_vector(31 downto 0);
+    signal PCPlus4W              : std_logic_vector(31 downto 0);
+    signal RD2M                  : std_logic_vector(31 downto 0);
+    signal instrD                : std_logic_vector(31 downto 0);
+    signal Alu_Result_E          : std_logic_vector(31 downto 0);
+    signal Alu_Result_M          : std_logic_vector(31 downto 0);
+    signal RD1D                  : std_logic_vector(31 downto 0);
+    signal RD1E                  : std_logic_vector(31 downto 0);
+    signal RD2D                  : std_logic_vector(31 downto 0);
+    signal RD2E                  : std_logic_vector(31 downto 0);
+    signal PCF                   : STD_LOGIC_VECTOR(31 downto 0) := (others => '0');
+    signal ImmExtD               : std_logic_vector(31 downto 0) := (others => '0');
+    signal PCPlus4F              : STD_LOGIC_VECTOR(31 downto 0) := (others => '0');
+    signal PCPlus4D              : std_logic_vector(31 downto 0);
+    signal PCD                   : std_logic_vector(31 downto 0);
+    signal PCE                   : std_logic_vector(31 downto 0);
+    signal ImmExtE               : std_logic_vector(31 downto 0);
+    signal PCPlus4E              : std_logic_vector(31 downto 0);
+    signal PC_NEXT_OFFSET_E      : std_logic_vector(31 downto 0) := (others => '0');
+    signal SrcAE                 : std_logic_vector(31 downto 0);
+    signal SRcBE                 : std_logic_vector(31 downto 0);
+    signal PC_Next_F             : std_logic_vector(31 downto 0) := (others => '0');
+    signal PCtarget_E            : std_logic_vector(31 downto 0) := (others => '0');
     signal PC_NEXT_OFFSET_ZERO_E : std_logic_vector(31 downto 0);
-    signal mtvec_handler_addr : std_logic_vector(31 downto 0);
-    signal mepc_ret_addr : std_logic_vector(31 downto 0);
-    signal CSR_RES : std_logic_vector(31 downto 0);
-    signal JalrRegE : std_logic;
-    signal RegWriteE : STD_LOGIC;
-    signal RegWriteM : std_logic;
-    signal RegWriteW : std_logic;
-    signal AluSrcBE : std_logic;
-    signal AluSRCAE : std_logic_vector(1 downto 0);
-    signal alu_controlE : std_logic_vector(3 downto 0);
-    signal Result_SrcE : std_logic_vector(1 downto 0);
-    signal Result_SrcM : std_logic_vector(1 downto 0);
-    signal Result_SrcW : std_logic_vector(1 downto 0);
-    signal instrE : std_logic_vector(31 downto 0);
-    signal instrM : std_logic_vector(31 downto 0);
-    signal instrW : std_logic_vector(31 downto 0);
-    signal INPUT_SRC_ARD : std_logic_vector(31 downto 0);
-    signal INPUT_SRC_BRD : std_logic_vector(31 downto 0);    
-    signal FlushM : std_logic;
-    signal CsrWriteE : std_logic;
-    signal CsrOpE : std_logic_vector(1 downto 0);
-    signal CSR_RES_M : std_logic_vector(31 downto 0);
-    signal CSR_RES_W : std_logic_vector(31 downto 0);
-    
-    
+    signal mtvec_handler_addr    : std_logic_vector(31 downto 0);
+    signal mepc_ret_addr         : std_logic_vector(31 downto 0);
+    signal CSR_RES               : std_logic_vector(31 downto 0);
+    signal JalrRegE              : std_logic;
+    signal RegWriteE             : STD_LOGIC;
+    signal RegWriteM             : std_logic;
+    signal RegWriteW             : std_logic;
+    signal AluSrcBE              : std_logic;
+    signal AluSRCAE              : std_logic_vector(1 downto 0);
+    signal alu_controlE          : std_logic_vector(3 downto 0);
+    signal Result_SrcE           : std_logic_vector(1 downto 0);
+    signal Result_SrcM           : std_logic_vector(1 downto 0);
+    signal Result_SrcW           : std_logic_vector(1 downto 0);
+    signal instrE                : std_logic_vector(31 downto 0);
+    signal instrM                : std_logic_vector(31 downto 0);
+    signal instrW                : std_logic_vector(31 downto 0);
+    signal INPUT_SRC_ARD         : std_logic_vector(31 downto 0);
+    signal INPUT_SRC_BRD         : std_logic_vector(31 downto 0);
+    signal FlushM                : std_logic;
+    signal CsrWriteE             : std_logic;
+    signal CsrOpE                : std_logic_vector(1 downto 0);
+    signal CSR_RES_M             : std_logic_vector(31 downto 0);
+    signal CSR_RES_W             : std_logic_vector(31 downto 0);
 
 begin
     MuxHazardForwarding_inst_A : entity work.MuxHazardForwarding
@@ -115,8 +113,6 @@ begin
             Alu_Result_M => Alu_Result_M,
             OutP         => INPUT_SRC_BRD
         );
-    
-    
 
     flopenrc_inst_INSTR : entity work.flopenrc
         generic map(
@@ -154,15 +150,15 @@ begin
             d   => PCF,
             q   => PCD
         );
-    
+
     pc_inst : entity work.pc
-    port map(
-        clk    => clk,
-        rst    => rst,
-        PC_Reg     => PCF,
-        PCNext => PC_Next_F,
-        en      => StallF
-    );
+        port map(
+            clk    => clk,
+            rst    => rst,
+            PC_Reg => PCF,
+            PCNext => PC_Next_F,
+            en     => StallF
+        );
     PCPlus4_inst : entity work.PCPlus4
         port map(
             PC   => PCF,
@@ -174,14 +170,14 @@ begin
             WIDTH => 1
         )
         port map(
-            clk => clk,
-            rst => rst,
-            clr => FlushE,
-            en  => '1',
-            d(0)   => JalrReg,
-            q(0)   => JalrRegE
+            clk  => clk,
+            rst  => rst,
+            clr  => FlushE,
+            en   => '1',
+            d(0) => JalrReg,
+            q(0) => JalrRegE
         );
-    
+
     MuxJalr_inst : entity work.MuxJalr
         port map(
             PC_NOW      => PCE,
@@ -189,7 +185,7 @@ begin
             JalrReg     => JalrRegE,
             PCtarget_IN => PCtarget_E
         );
-    
+
     PCTarget_inst : entity work.PCTarget
         port map(
             PC       => PCtarget_E,
@@ -201,15 +197,15 @@ begin
             INP  => PC_NEXT_OFFSET_E,
             OUTP => PC_NEXT_OFFSET_ZERO_E
         );
-    
+
     Pc_mux_inst : entity work.Pc_mux
         port map(
-            PCPlus4 => PCPlus4F,
-            PCL     => PC_NEXT_OFFSET_ZERO_E,
+            PCPlus4            => PCPlus4F,
+            PCL                => PC_NEXT_OFFSET_ZERO_E,
             mtvec_handler_addr => mtvec_handler_addr,
-            mepc_ret_addr => mepc_ret_addr,
-            S       => PC_Src,
-            PCOUT   => PC_Next_F
+            mepc_ret_addr      => mepc_ret_addr,
+            S                  => PC_Src,
+            PCOUT              => PC_Next_F
         );
 
     flopenrc_inst_REGE : entity work.flopenrc
@@ -217,12 +213,12 @@ begin
             WIDTH => 1
         )
         port map(
-            clk => clk,
-            rst => rst,
-            clr => FlushE,
-            en  => '1',
-            d(0)   => RegWrite,
-            q(0)   => RegWriteE
+            clk  => clk,
+            rst  => rst,
+            clr  => FlushE,
+            en   => '1',
+            d(0) => RegWrite,
+            q(0) => RegWriteE
         );
 
     flopenrc_inst_REGM : entity work.flopenrc
@@ -230,24 +226,24 @@ begin
             WIDTH => 1
         )
         port map(
-            clk => clk,
-            rst => rst,
-            clr => FlushM,
-            en  => '1',
-            d(0)   => RegWriteE,
-            q(0)   => RegWriteM
+            clk  => clk,
+            rst  => rst,
+            clr  => FlushM,
+            en   => '1',
+            d(0) => RegWriteE,
+            q(0) => RegWriteM
         );
     flopenrc_inst_REGW : entity work.flopenrc
         generic map(
             WIDTH => 1
         )
         port map(
-            clk => clk,
-            rst => rst,
-            clr => '0',
-            en  => '1',
-            d(0)   => RegWriteM,
-            q(0)   => RegWriteW
+            clk  => clk,
+            rst  => rst,
+            clr  => '0',
+            en   => '1',
+            d(0) => RegWriteM,
+            q(0) => RegWriteW
         );
     flopenrc_inst_INSTRE : entity work.flopenrc
         generic map(
@@ -285,9 +281,7 @@ begin
             d   => instrM,
             q   => instrW
         );
-    
-    
-    
+
     riscvregfile_inst : entity work.riscvregfile
         port map(
             clk             => clk,
@@ -325,7 +319,7 @@ begin
             d   => RD2D,
             q   => RD2E
         );
-        
+
     flopenrc_inst_PCE : entity work.flopenrc
         generic map(
             WIDTH => 32
@@ -338,7 +332,7 @@ begin
             d   => PCD,
             q   => PCE
         );
-    
+
     flopenrc_inst_Immext : entity work.flopenrc
         generic map(
             WIDTH => 32
@@ -369,12 +363,12 @@ begin
             WIDTH => 1
         )
         port map(
-            clk => clk,
-            rst => rst,
-            clr => FlushE,
-            en  => '1',
-            d(0)   => CSRwrite,
-            q(0)   => CsrWriteE
+            clk  => clk,
+            rst  => rst,
+            clr  => FlushE,
+            en   => '1',
+            d(0) => CSRwrite,
+            q(0) => CsrWriteE
         );
     flopenrc_inst_CSROPE : entity work.flopenrc
         generic map(
@@ -388,7 +382,7 @@ begin
             d   => CSRop,
             q   => CsrOpE
         );
-    
+
     CSRblock_inst : entity work.CSRblock
         port map(
             clk                => clk,
@@ -432,30 +426,27 @@ begin
             d   => CSR_RES_M,
             q   => CSR_RES_W
         );
-    
-    
-    
+
     ImmGen_inst : entity work.ImmGen
         port map(
             imm     => instrD,
             imm_src => ImmSrc,
             imm_out => ImmExtD
         );
-    
-    
+
     flopenrc_inst_ALUSRCBE : entity work.flopenrc
         generic map(
             WIDTH => 1
         )
         port map(
-            clk => clk,
-            rst => rst,
-            clr => FlushE,
-            en  => '1',
-            d(0)   => AluSrcB,
-            q(0)   => AluSrcBE
+            clk  => clk,
+            rst  => rst,
+            clr  => FlushE,
+            en   => '1',
+            d(0) => AluSrcB,
+            q(0) => AluSrcBE
         );
-    
+
     alu_muxSRCB_inst : entity work.alu_mux
         port map(
             rd2    => INPUT_SRC_BRD,
@@ -476,7 +467,7 @@ begin
             d   => AluSRCA,
             q   => AluSRCAE
         );
-    
+
     SrcAMux_inst : entity work.SrcAMux
         port map(
             SrcA => INPUT_SRC_ARD,
@@ -496,7 +487,7 @@ begin
             d   => alu_control,
             q   => alu_controlE
         );
-    
+
     alu_inst : entity work.alu
         port map(
             A_input     => SrcAE,
@@ -542,7 +533,6 @@ begin
             d   => INPUT_SRC_BRD,
             q   => RD2M
         );
-    
 
     flopenrc_inst_READdata : entity work.flopenrc
         generic map(
@@ -556,7 +546,7 @@ begin
             d   => ReadData,
             q   => ReadDataW
         );
-    
+
     flopenrc_inst_ALu_W : entity work.flopenrc
         generic map(
             WIDTH => 32
@@ -581,7 +571,7 @@ begin
             d   => PCPlus4M,
             q   => PCPlus4W
         );
-    
+
     flopenrc_inst_ResultSRCE : entity work.flopenrc
         generic map(
             WIDTH => 2
@@ -618,8 +608,7 @@ begin
             d   => Result_SrcM,
             q   => Result_SrcW
         );
-    
-    
+
     result_mux_inst : entity work.result_mux
         port map(
             Result_Src => Result_SrcW,
@@ -653,15 +642,15 @@ begin
             TRAP        => TRAP,
             FlushM      => FlushM
         );
-    FlushM_C <= FlushM;
-    WD <= RD2M;
+    FlushM_C     <= FlushM;
+    WD           <= RD2M;
     instrD_DATAP <= instrD;
-    PC <= PCF;
-    REZ <= Alu_Result_M;
-    funct3M <= instrM(14 downto 12);
-    StallF <= not StallFT;
-    ValidE <= '1' when instrE /= zeros else '0';
-    StallD <= not StallDT;
-    FlushE_C <= FlushE;
+    PC           <= PCF;
+    REZ          <= Alu_Result_M;
+    funct3M      <= instrM(14 downto 12);
+    StallF       <= not StallFT;
+    ValidE       <= '1' when instrE /= zeros else '0';
+    StallD       <= not StallDT;
+    FlushE_C     <= FlushE;
 end architecture RTL;
 

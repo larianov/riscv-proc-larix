@@ -4,10 +4,10 @@ use ieee.numeric_std.all;
 
 entity interselmux is
     port(
-        instr_boot : in std_logic_vector(31 downto 0);
-        instr_ram : in std_logic_vector(31 downto 0);
-        S : in std_logic_vector(1 downto 0);
-        instr_R : out std_logic_vector(31 downto 0)
+        instr_boot : in  std_logic_vector(31 downto 0);
+        instr_ram  : in  std_logic_vector(31 downto 0);
+        S          : in  std_logic_vector(1 downto 0);
+        instr_R    : out std_logic_vector(31 downto 0)
     );
 end entity interselmux;
 

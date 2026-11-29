@@ -4,14 +4,13 @@ use ieee.numeric_std.all;
 
 entity pc is
     port(
-        clk : in std_logic;
-        rst : in std_logic;
-        PCNext : in std_logic_vector(31 downto 0);
+        clk    : in  std_logic;
+        rst    : in  std_logic;
+        PCNext : in  std_logic_vector(31 downto 0);
         PC_REG : out std_logic_vector(31 downto 0);
-        en : in std_logic;
+        en     : in  std_logic
     );
 end entity pc;
-
 
 architecture RTL of pc is
 begin

@@ -8,18 +8,18 @@ entity flopenrc is
     );
 
     port(
-        clk : in std_logic;
-        rst : in std_logic;
-        clr : in std_logic;
-        en : in std_logic;
-        d : in std_logic_vector(WIDTH-1 downto 0);
-        q : out std_logic_vector(WIDTH-1 downto 0)
+        clk : in  std_logic;
+        rst : in  std_logic;
+        clr : in  std_logic;
+        en  : in  std_logic;
+        d   : in  std_logic_vector(WIDTH - 1 downto 0);
+        q   : out std_logic_vector(WIDTH - 1 downto 0)
     );
 end entity flopenrc;
 
 architecture RTL of flopenrc is
 begin
-    name : process (clk) is
+    name : process(clk) is
     begin
         if rising_edge(clk) then
             if rst = '1' then

@@ -4,77 +4,77 @@ use ieee.numeric_std.all;
 
 entity core is
     port(
-        rst : in std_logic;
-        clk : in std_logic;
-        irq : in std_logic;
-        instr : in std_logic_vector(31 downto 0);
-        PC : out std_logic_vector(31 downto 0);
-        Illegal : out std_logic;
-        rez : out std_logic_vector(31 downto 0);
-        OUT_OF_MEMORY_DATA : in std_logic_vector(31 downto 0);
-        WD : out std_logic_vector(31 downto 0);
-        WE : out std_Logic_vector(3 downto 0)
+        rst                : in  std_logic;
+        clk                : in  std_logic;
+        irq                : in  std_logic;
+        instr              : in  std_logic_vector(31 downto 0);
+        PC                 : out std_logic_vector(31 downto 0);
+        Illegal            : out std_logic;
+        rez                : out std_logic_vector(31 downto 0);
+        OUT_OF_MEMORY_DATA : in  std_logic_vector(31 downto 0);
+        WD                 : out std_logic_vector(31 downto 0);
+        WE                 : out std_Logic_vector(3 downto 0)
     );
 end entity core;
 architecture RTL of core is
-    signal zero : std_logic := '0';
-    signal Mem_Write:  STD_LOGIC := '0';
-    signal RegWrite : std_logic;
-    signal ASrc : std_logic_vector(1 downto 0);
-    signal BSrc : std_logic := '0';
-    signal ImmSrc : std_logic_vector(2 downto 0) := (others => '0');
+    signal zero        : std_logic                     := '0';
+    signal Mem_Write   : STD_LOGIC                     := '0';
+    signal RegWrite    : std_logic;
+    signal ASrc        : std_logic_vector(1 downto 0);
+    signal BSrc        : std_logic                     := '0';
+    signal ImmSrc      : std_logic_vector(2 downto 0)  := (others => '0');
     signal alu_control : std_logic_vector(3 downto 0);
-    signal PC_src : std_logic_vector(1 downto 0) := (others => '0');
-    signal Result_Src : std_logic_vector(1 downto 0);
-    signal WD_Temp : std_logic_vector(31 downto 0);
-    signal temp_res: std_logic_vector(31 downto 0) := (others => '0');
-    signal READDATA : std_logic_vector(31 downto 0);
-    signal JalrReg : std_logic;
-    signal MIE : std_logic;
-    signal MEIE : std_logic;
-    signal TRAP : std_logic;
-    signal instr_D : std_Logic_vector(31 downto 0);
-    signal CSRop : std_logic_vector(1 downto 0);
-    signal CSRwrite : std_logic;
-    signal MRET : std_logic;
-    signal funct3M : std_logic_vector(2 downto 0);
-    signal FlushE : std_logic;
-    signal ValidE : std_logic;
-    signal FlushM_C : std_logic;
-    
+    signal PC_src      : std_logic_vector(1 downto 0)  := (others => '0');
+    signal Result_Src  : std_logic_vector(1 downto 0);
+    signal WD_Temp     : std_logic_vector(31 downto 0);
+    signal temp_res    : std_logic_vector(31 downto 0) := (others => '0');
+    signal READDATA    : std_logic_vector(31 downto 0);
+    signal JalrReg     : std_logic;
+    signal MIE         : std_logic;
+    signal MEIE        : std_logic;
+    signal TRAP        : std_logic;
+    signal instr_D     : std_Logic_vector(31 downto 0);
+    signal CSRop       : std_logic_vector(1 downto 0);
+    signal CSRwrite    : std_logic;
+    signal MRET        : std_logic;
+    signal funct3M     : std_logic_vector(2 downto 0);
+    signal FlushE      : std_logic;
+    signal ValidE      : std_logic;
+    signal FlushM_C    : std_logic;
+
 begin
     DataPath_inst : entity work.DataPath
         port map(
-            clk         => clk,
-            rst         => rst,
-            PC_Src      => PC_src,
-            ImmSrc      => ImmSrc,
-            instr       => instr,
+            clk          => clk,
+            rst          => rst,
+            PC_Src       => PC_src,
+            ImmSrc       => ImmSrc,
+            instr        => instr,
             AluSrcB      => BSrc,
-            AluSRCA     => ASrc,
-            alu_control => alu_control,
-            RegWrite    => RegWrite,
-            Zero        => Zero,
-            REZ         => temp_res,
-            PC          => PC,
-            ReadData    => ReadData,
-            Result_Src  => Result_Src,
-            WD          => WD_Temp,
-            JalrReg     => JalrReg,
-            TRAP        => TRAP,
-            CSRwrite    => CSRwrite,
-            CSRop       => CSRop,
-            MIE         => MIE,
-            MEIE        => MEIE,
-            MRET        => MRET,
-            irq         => irq,
-            instrD_DATAP=> instr_D,
-            funct3M     => funct3M, 
-            FlushE_C    => FlushE,
-            ValidE      => ValidE,
-            FlushM_C    => FlushM_C
+            AluSRCA      => ASrc,
+            alu_control  => alu_control,
+            RegWrite     => RegWrite,
+            Zero         => Zero,
+            REZ          => temp_res,
+            PC           => PC,
+            ReadData     => ReadData,
+            Result_Src   => Result_Src,
+            WD           => WD_Temp,
+            JalrReg      => JalrReg,
+            TRAP         => TRAP,
+            CSRwrite     => CSRwrite,
+            CSRop        => CSRop,
+            MIE          => MIE,
+            MEIE         => MEIE,
+            MRET         => MRET,
+            irq          => irq,
+            instrD_DATAP => instr_D,
+            funct3M      => funct3M,
+            FlushE_C     => FlushE,
+            ValidE       => ValidE,
+            FlushM_C     => FlushM_C
         );
-    
+
     controlblock_inst : entity work.controlblock
         port map(
             clk         => clk,
@@ -100,7 +100,7 @@ begin
             MRET        => MRET,
             FlushE      => FlushE,
             ValidE      => ValidE,
-            FlushM    => FlushM_C
+            FlushM      => FlushM_C
         );
     WriteBlock_inst : entity work.WriteBlock
         port map(
