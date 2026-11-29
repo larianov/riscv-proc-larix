@@ -1,26 +1,36 @@
 --------------------------------------------------------------------------------
--- core_irq_tb : interrupt testbench for core (black-box: PC, WE, rez, WD, Illegal)
+-- core_irq_tb : interrupt testbench for the pipelined core (black-box: PC, WE, rez, WD)
 --
--- Spec: README "CSRs and interrupts".
---   F1 trap when irq = 1 and mstatus.MIE = 1 and mie.MEIE = 1 (level-sensitive)
---   F2 on a trap the current instruction is cancelled (no register write, no store),
---      mepc <- its PC, mcause <- 0x8000_000B, MPIE <- MIE, MIE <- 0, PC <- mtvec
---   F3 the trap wins over jumps (jal in the loop)
+-- Spec: README "CSRs and interrupts", made precise for a pipeline (precise interrupts):
+--   F1 a trap is only taken when irq = 1 and mstatus.MIE = 1 and mie.MEIE = 1 (level-sensitive)
+--   F2 a trap happens between two instructions: everything before mepc has completed (all
+--      its stores done), the instruction at mepc and everything after it is cancelled (no
+--      register write, no store); mepc <- that PC, mcause <- 0x8000_000B, MPIE <- MIE,
+--      MIE <- 0, PC <- mtvec
+--   F3 the trap wins over jumps (jal in the loop): mepc may be the jal itself
 --   F4 while MIE = 0 (setup, handler) irq is ignored: no re-entry while irq is held
 --   F5 mret: PC <- mepc, MIE <- MPIE, MPIE <- 1; if irq is still 1 the handler is entered again
 --      right after mret (the README: the source must drop irq before mret)
+--   F6 liveness: with irq held high while the core fetches in the enabled loop (0x101C..0x1030,
+--      wrong-path fetches after the jal included), the handler is
+--      entered within C_MAX_LAT cycles (the pipeline may delay a trap, not lose it)
+--   F7 a handler entry needs irq: the first fetch from mtvec follows a cycle with irq = 1
 --
 -- Program (ROM at 0x1000, fed by the testbench):
 --   setup   mtvec = 0x1100, mie.MEIE = 1, mstatus.MIE = 1
 --   loop    0x101C addi x4,x4,1 ; 0x1020 sw x4,0x200(x0) ; 0x1024 jal x0,-8
 --   handler 0x1100 addi x5,x5,1 ; read mcause, mepc, mstatus ; store x5/mcause/mepc/mstatus
 --           to 0x300/0x304/0x308/0x30C ; mret
--- Everything the handler reads is visible on the store port, so no internal signal is used.
--- irq is random every cycle (setup, loop, handler, the mret cycle). A small model of this
--- program, written from the spec rules above, predicts PC, stores and traps every cycle.
--- Coverage: trap at each loop instruction, irq held in the handler, re-entry after mret,
--- irq ignored during setup.
--- E1 wrong PC prediction must be caught.
+-- Checking: an instruction-level model of this program consumes the observed store stream in
+-- order. When a trap is possible (MIE = MEIE = 1) the model only advances once it knows the
+-- next store: a loop store means "no trap before it", a handler store (0x300) means a trap,
+-- and the mepc the handler stored (third handler store) says at which boundary. The model then
+-- traps exactly there, so a trap at a wrong / non-existent boundary, a lost or extra store, a
+-- half-executed instruction or wrong CSR values all show up as a store mismatch.
+-- irq is random with bursts (setup, loop, handler, around mret).
+-- Coverage: trap at each loop instruction, irq held in the handler, re-entry right after mret,
+-- irq during setup, long bursts (liveness).
+-- E1 wrong store prediction must be caught.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -30,15 +40,16 @@ use work.tb_pkg.all;
 entity core_irq_tb is
     generic(
         G_SEED     : positive := 1;
-        G_N_CYCLES : natural  := 4000;
+        G_N_CYCLES : natural  := 6000;
         G_INJECT   : boolean  := true
     );
 end entity core_irq_tb;
 
 architecture sim of core_irq_tb is
     subtype word_t is std_logic_vector(31 downto 0);
-    constant C_PERIOD : time := 10 ns;
-    constant C_TCO    : time := 1 ns;
+    constant C_PERIOD  : time := 10 ns;
+    constant C_TCO     : time := 1 ns;
+    constant C_MAX_LAT : positive := 12;     -- F6: cycles of held irq in the loop before a trap is due
 
     type rom_t is array (natural range <>) of word_t;
     constant MAIN : rom_t(0 to 9) := (
@@ -62,7 +73,7 @@ architecture sim of core_irq_tb is
         x"30702423",   -- 0x1118 sw    x7, 0x308(x0)
         x"30802623",   -- 0x111C sw    x8, 0x30C(x0)
         x"30200073",   -- 0x1120 mret
-        x"00000013");  -- 0x1124 (never reached)
+        x"00000013");  -- 0x1124 (never executed)
 
     signal clk     : std_logic;
     signal run     : boolean := true;
@@ -78,7 +89,7 @@ architecture sim of core_irq_tb is
     shared variable rnd : tb_rand_t;
 begin
     clock    : tb_clock(clk, C_PERIOD, run);
-    watchdog : tb_watchdog(done, 1 ms);
+    watchdog : tb_watchdog(done, 2 ms);
 
     fetch : process(PC)
         variable a : natural;
@@ -98,90 +109,146 @@ begin
         port map(rst => rst, clk => clk, irq => irq, instr => instr, PC => PC, Illegal => Illegal,
                  rez => rez, OUT_OF_MEMORY_DATA => x"00000000", WD => WD, WE => WE);
 
-    stimulus : process
+    check : process
+        -- observed stores (filled every cycle), consumed in order by the model
+        type obs_t is record
+            addr, data : word_t;
+            we         : std_logic_vector(3 downto 0);
+        end record;
+        type obs_array is array (0 to 8191) of obs_t;
+        variable obs        : obs_array;
+        variable n_obs      : natural := 0;
+        variable n_used     : natural := 0;
+
         -- architectural state of the model
         variable pc_m : natural := 16#1000#;
         variable x4, x5, x6, x7, x8 : unsigned(31 downto 0) := (others => '0');
         variable mie_b, mpie_b, meie_b : std_logic := '0';
         variable mepc : natural := 0;
-        -- coverage
+        variable prev_mret : boolean := false;
+
+        -- coverage / bookkeeping
         type trap_hits_t is array (16#101C# / 4 to 16#1024# / 4) of natural;
         variable trap_at : trap_hits_t := (others => 0);
-        variable n_trap, n_ignored_setup, n_held_in_handler, n_reentry, n_cycles : natural := 0;
-        variable after_mret : boolean := false;
+        variable n_trap, n_irq_setup, n_held_in_handler, n_reentry, n_long_burst : natural := 0;
+        variable n_instr, n_stores : natural := 0;
+        variable irq_run     : natural := 0;     -- cycles irq has been 1 while fetching in the loop
+        variable irq_at_edge : std_logic := '0'; -- irq level the DUT sampled at the last rising edge
+        variable prev_pc     : word_t := (others => '0');
+        variable corrupt_n   : natural := 0;     -- E1: store number to mispredict (0 = none)
 
         function w(v : natural) return word_t is
         begin
             return std_logic_vector(to_unsigned(v, 32));
         end function;
 
-        function st(v : std_logic) return natural is
+        -- the model's next store must be the next observed one
+        procedure use_store(addr : natural; data : unsigned(31 downto 0)) is
+            variable o   : obs_t := obs(n_used);
+            variable exp : word_t := std_logic_vector(data);
         begin
-            if v = '1' then return 1; else return 0; end if;
-        end function;
-
-        procedure expect_store(addr : natural; data : unsigned(31 downto 0)) is
-        begin
-            tb_check_equal(WE, "1111", "store at PC " & to_str(w(pc_m)));
-            tb_check_equal(rez, w(addr), "store address at PC " & to_str(w(pc_m)));
-            tb_check_equal(WD, std_logic_vector(data), "store data at PC " & to_str(w(pc_m)));
+            n_used := n_used + 1;
+            n_stores := n_stores + 1;
+            if n_stores = corrupt_n then exp := not exp; end if;
+            tb_check_equal(o.addr, w(addr), "store #" & integer'image(n_stores) & " (model PC " & to_str(w(pc_m)) & "): address");
+            tb_check_equal(o.we, "1111", "store #" & integer'image(n_stores) & ": WE");
+            tb_check_equal(o.data, exp, "store #" & integer'image(n_stores) & " to " & to_str(w(addr)) & ": data");
         end procedure;
 
-        -- one cycle with irq level i
-        procedure cycle(i : std_logic; corrupt : boolean := false) is
-            variable trap : boolean;
-            variable next_pc : natural := pc_m + 4;
-            variable exp_pc  : word_t := w(pc_m);
+        -- run the model as far as the observed stores allow
+        procedure advance is
+            variable steps : natural := 0;
+            variable trap  : boolean;
         begin
-            irq <= i;                          -- called right after a falling edge
-            wait for C_TCO;
-            if corrupt then exp_pc := w(pc_m + 8); end if;
-            tb_check_equal(PC, exp_pc, "PC");
-            tb_check_equal(Illegal, '0', "Illegal at " & to_str(PC));
-            trap := i = '1' and mie_b = '1' and meie_b = '1';
+            while steps < 64 loop
+                trap := false;
+                if mie_b = '1' and meie_b = '1' then
+                    -- a trap may be pending: decide only with the next observed store known
+                    exit when n_obs = n_used;
+                    if obs(n_used).addr = w(16#300#) then
+                        exit when n_obs < n_used + 3;                  -- need the stored mepc
+                        trap := unsigned(obs(n_used + 2).data) = to_unsigned(pc_m, 32);
+                    end if;
+                end if;
 
-            if trap then
-                tb_check_equal(WE, "0000", "the interrupted instruction must not store");
-                mepc := pc_m;
-                mpie_b := mie_b;
-                mie_b := '0';
-                next_pc := 16#1100#;
-                n_trap := n_trap + 1;
-                if pc_m >= 16#101C# and pc_m <= 16#1024# then
-                    trap_at(pc_m / 4) := trap_at(pc_m / 4) + 1;
-                end if;
-                if after_mret then n_reentry := n_reentry + 1; end if;
-            else
-                if i = '1' and pc_m < 16#101C# then n_ignored_setup := n_ignored_setup + 1; end if;
-                if i = '1' and pc_m >= 16#1100# then n_held_in_handler := n_held_in_handler + 1; end if;
-                if pc_m = 16#1020# or (pc_m >= 16#1110# and pc_m <= 16#111C#) then
-                    case pc_m is
-                        when 16#1020# => expect_store(16#200#, x4);
-                        when 16#1110# => expect_store(16#300#, x5);
-                        when 16#1114# => expect_store(16#304#, x6);
-                        when 16#1118# => expect_store(16#308#, x7);
-                        when others   => expect_store(16#30C#, x8);
-                    end case;
+                if trap then
+                    mepc := pc_m;
+                    mpie_b := mie_b;
+                    mie_b := '0';
+                    n_trap := n_trap + 1;
+                    if pc_m >= 16#101C# and pc_m <= 16#1024# then
+                        trap_at(pc_m / 4) := trap_at(pc_m / 4) + 1;
+                    end if;
+                    if prev_mret then n_reentry := n_reentry + 1; end if;
+                    prev_mret := false;
+                    pc_m := 16#1100#;
                 else
-                    tb_check_equal(WE, "0000", "no store at PC " & to_str(w(pc_m)));
+                    -- a store instruction needs its observation
+                    exit when (pc_m = 16#1020# or (pc_m >= 16#1110# and pc_m <= 16#111C#)) and n_obs = n_used;
+                    prev_mret := pc_m = 16#1120#;
+                    case pc_m is
+                        when 16#1010# => meie_b := '1';
+                        when 16#1018# => mie_b := '1';
+                        when 16#101C# => x4 := x4 + 1;
+                        when 16#1020# => use_store(16#200#, x4);
+                        when 16#1100# => x5 := x5 + 1;
+                        when 16#1104# => x6 := x"8000000B";
+                        when 16#1108# => x7 := to_unsigned(mepc, 32);
+                        when 16#110C# => x8 := (others => '0'); x8(3) := mie_b; x8(7) := mpie_b;
+                        when 16#1110# => use_store(16#300#, x5);
+                        when 16#1114# => use_store(16#304#, x6);
+                        when 16#1118# => use_store(16#308#, x7);
+                        when 16#111C# => use_store(16#30C#, x8);
+                        when others   => null;
+                    end case;
+                    if pc_m = 16#1024# then
+                        pc_m := 16#101C#;
+                    elsif pc_m = 16#1120# then
+                        pc_m := mepc; mie_b := mpie_b; mpie_b := '1';
+                    elsif (pc_m >= 16#1000# and pc_m < 16#1024#) or (pc_m >= 16#1100# and pc_m < 16#1120#) then
+                        pc_m := pc_m + 4;
+                    else
+                        tb_error("model left the program at " & to_str(w(pc_m)) & " (wrong mepc stored?)");
+                        pc_m := 16#101C#;
+                    end if;
+                    n_instr := n_instr + 1;
                 end if;
-                case pc_m is
-                    when 16#1010# => meie_b := '1';
-                    when 16#1018# => mie_b := '1';
-                    when 16#101C# => x4 := x4 + 1;
-                    when 16#1024# => next_pc := 16#101C#;
-                    when 16#1100# => x5 := x5 + 1;
-                    when 16#1104# => x6 := x"8000000B";
-                    when 16#1108# => x7 := unsigned(w(mepc));
-                    when 16#110C# => x8 := (others => '0'); x8(3) := mie_b; x8(7) := mpie_b;
-                    when 16#1120# => next_pc := mepc; mie_b := mpie_b; mpie_b := '1';
-                    when others   => null;
-                end case;
+                steps := steps + 1;
+                exit when tb_error_count > 20;
+            end loop;
+        end procedure;
+
+        -- one clock cycle with irq level i
+        procedure cycle(i : std_logic) is
+        begin
+            irq <= i;                          -- right after a falling edge, sampled at the next rising one
+            wait until rising_edge(clk);
+            irq_at_edge := i;
+            wait until falling_edge(clk);
+            -- the store port (M stage) of this cycle
+            if is_x(WE) then
+                tb_error("WE is " & to_str(WE));
+            elsif WE /= "0000" then
+                obs(n_obs) := (rez, WD, WE);
+                n_obs := n_obs + 1;
             end if;
-            after_mret := (not trap) and pc_m = 16#1120#;
-            pc_m := next_pc;
-            n_cycles := n_cycles + 1;
-            wait until falling_edge(clk);      -- the rising edge in between executes it
+            -- F7: entering the handler needs irq at the edge that redirected the fetch
+            if PC = x"00001100" and prev_pc /= x"00001100" then
+                tb_check_equal(irq_at_edge, '1', "fetch jumped to mtvec without irq");
+            end if;
+            -- F6: held irq while fetching in the enabled loop must lead to a trap
+            if irq_at_edge = '1' and unsigned(PC) >= 16#101C# and unsigned(PC) <= 16#1030# and mie_b = '1' then
+                irq_run := irq_run + 1;
+                if irq_run = C_MAX_LAT then
+                    tb_error("irq held " & integer'image(C_MAX_LAT) & " cycles in the enabled loop, no trap");
+                end if;
+            else
+                irq_run := 0;
+            end if;
+            if i = '1' and unsigned(PC) < 16#101C# then n_irq_setup := n_irq_setup + 1; end if;
+            if i = '1' and unsigned(PC) >= 16#1100# then n_held_in_handler := n_held_in_handler + 1; end if;
+            prev_pc := PC;
+            advance;
         end procedure;
 
         variable level : std_logic := '0';
@@ -194,32 +261,51 @@ begin
         rst <= '0';
 
         tb_info("T1: irq held during setup (MIE/MEIE still 0)");
-        for k in 1 to 7 loop
+        for k in 1 to 8 loop
             cycle('1');
         end loop;
-        tb_check_equal(n_trap, 0, "no trap during setup");
 
-        tb_info("T2: random irq level (bursts) in loop, handler and on mret");
+        tb_info("T2: random irq level (short and long bursts) in loop, handler and on mret");
         tb_set_verbose(false);
         for k in 1 to G_N_CYCLES loop
-            if rnd.bool(0.15) then level := not level; end if;
+            if rnd.bool(0.12) then level := not level; end if;
+            if level = '1' and rnd.bool(0.02) then          -- a long burst: liveness / re-entry
+                if unsigned(PC) >= 16#101C# and unsigned(PC) <= 16#1030# then n_long_burst := n_long_burst + 1; end if;
+                for j in 1 to rnd.int(15, 30) loop
+                    cycle('1');
+                end loop;
+            end if;
             cycle(level);
             exit when tb_error_count > 20;
         end loop;
         tb_set_verbose(true);
 
+        tb_info("T3: irq low, drain: every observed store must be explained by the model");
+        for k in 1 to 40 loop
+            cycle('0');
+        end loop;
+        tb_check(n_obs - n_used <= 4, integer'image(n_obs - n_used) & " observed stores the model could not explain");
+
         tb_info(integer'image(n_trap) & " traps (at addi/sw/jal " & integer'image(trap_at(16#101C# / 4)) & "/" &
                 integer'image(trap_at(16#1020# / 4)) & "/" & integer'image(trap_at(16#1024# / 4)) &
-                "), irq ignored in setup " & integer'image(n_ignored_setup) & ", held in handler " &
-                integer'image(n_held_in_handler) & ", re-entry right after mret " & integer'image(n_reentry));
+                "), " & integer'image(n_instr) & " instructions, " & integer'image(n_stores) & " stores checked, " &
+                "irq in setup " & integer'image(n_irq_setup) & ", held in handler " &
+                integer'image(n_held_in_handler) & ", re-entry right after mret " & integer'image(n_reentry) &
+                ", long bursts " & integer'image(n_long_burst));
         for a in trap_at'range loop
             tb_check(trap_at(a) > 0, "coverage: no trap at PC " & to_str(w(4 * a)));
         end loop;
-        tb_check(n_ignored_setup > 0 and n_held_in_handler > 0 and n_reentry > 0, "coverage: irq corner cases");
+        tb_check(n_irq_setup > 0 and n_held_in_handler > 0 and n_reentry > 0 and n_long_burst > 0,
+                 "coverage: irq corner cases");
+        tb_check(n_stores > 100, "too few stores checked");
 
         if G_INJECT then
-            tb_expect_errors(1, "E1: wrong PC prediction must be caught");
-            cycle('0', corrupt => true);
+            tb_expect_errors(1, "E1: wrong store prediction must be caught");
+            corrupt_n := n_stores + 1;
+            for k in 1 to 20 loop
+                cycle('0');
+                exit when n_stores >= corrupt_n;
+            end loop;
             tb_end_expect;
         end if;
 
@@ -227,5 +313,5 @@ begin
         run  <= false;
         tb_finish;
         wait;
-    end process stimulus;
+    end process check;
 end architecture sim;

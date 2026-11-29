@@ -4,8 +4,7 @@ use ieee.numeric_std.all;
 
 entity flopenrc is
     generic(
-        WIDTH : integer := 31;
-        
+        WIDTH : integer := 31
     );
 
     port(
@@ -17,7 +16,6 @@ entity flopenrc is
         q : out std_logic_vector(WIDTH-1 downto 0)
     );
 end entity flopenrc;
-
 
 architecture RTL of flopenrc is
 begin

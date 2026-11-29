@@ -28,22 +28,23 @@ entity DataPath is
         MRET : in std_logic;
         irq : in std_logic;
         funct3M : out std_logic_vector(2 downto 0);
-        RegWrite_W : out std_logic;
-        FlushE_C : out STD_LOGIC
+        FlushE_C : out STD_LOGIC;
+        ValidE : out std_logic;
+        FlushM_C : out std_logic
     );
 end entity DataPath;
 
 architecture RTL of DataPath is
+    constant zeros : std_logic_vector(31 downto 0) := (others => '0');
+    
     signal ForwardAE :  std_logic_vector(1 downto 0);
     signal ForwardBE :  std_logic_vector(1 downto 0);
     signal StallFT : std_logic;
     signal StallF : std_logic;
     signal StallDT : std_logic;
     signal StallD : std_logic;
-    
     signal FlushD : std_logic;
     signal FlushE : std_logic;
-    
     signal ResultW : std_logic_vector(31 downto 0);
     signal PCPlus4M : std_logic_vector(31 downto 0);
     signal ReadDataW : std_logic_vector(31 downto 0);
@@ -89,7 +90,13 @@ architecture RTL of DataPath is
     signal instrW : std_logic_vector(31 downto 0);
     signal INPUT_SRC_ARD : std_logic_vector(31 downto 0);
     signal INPUT_SRC_BRD : std_logic_vector(31 downto 0);    
-
+    signal FlushM : std_logic;
+    signal CsrWriteE : std_logic;
+    signal CsrOpE : std_logic_vector(1 downto 0);
+    signal CSR_RES_M : std_logic_vector(31 downto 0);
+    signal CSR_RES_W : std_logic_vector(31 downto 0);
+    
+    
 
 begin
     MuxHazardForwarding_inst_A : entity work.MuxHazardForwarding
@@ -154,7 +161,7 @@ begin
         rst    => rst,
         PC_Reg     => PCF,
         PCNext => PC_Next_F,
-        StallF => StallF
+        en      => StallF
     );
     PCPlus4_inst : entity work.PCPlus4
         port map(
@@ -225,7 +232,7 @@ begin
         port map(
             clk => clk,
             rst => rst,
-            clr => '0',
+            clr => FlushM,
             en  => '1',
             d(0)   => RegWriteE,
             q(0)   => RegWriteM
@@ -261,7 +268,7 @@ begin
         port map(
             clk => clk,
             rst => rst,
-            clr => '0',
+            clr => FlushM,
             en  => '1',
             d   => instrE,
             q   => instrM
@@ -356,25 +363,77 @@ begin
             d   => PCPlus4D,
             q   => PCPlus4E
         );
+
+    flopenrc_inst_CSRWRITEE : entity work.flopenrc
+        generic map(
+            WIDTH => 1
+        )
+        port map(
+            clk => clk,
+            rst => rst,
+            clr => FlushE,
+            en  => '1',
+            d(0)   => CSRwrite,
+            q(0)   => CsrWriteE
+        );
+    flopenrc_inst_CSROPE : entity work.flopenrc
+        generic map(
+            WIDTH => 2
+        )
+        port map(
+            clk => clk,
+            rst => rst,
+            clr => FlushE,
+            en  => '1',
+            d   => CSRop,
+            q   => CsrOpE
+        );
     
     CSRblock_inst : entity work.CSRblock
         port map(
             clk                => clk,
             rst                => rst,
-            w_DATA             => RD1D,
+            w_DATA             => INPUT_SRC_ARD,
             mtvec_handler_addr => mtvec_handler_addr,
-            mepc_ret_addr_in   => PCF,
+            mepc_ret_addr_in   => PCE,
             mepc_ret_addr_out  => mepc_ret_addr,
             TRAP               => TRAP,
-            CSRwrite           => CSRwrite,
-            CSROp              => CSROp,
-            CSRnum             => instrD(31 downto 20),
+            CSRwrite           => CSRwriteE,
+            CSROp              => CsrOpE,
+            CSRnum             => instrE(31 downto 20),
             irq                => irq,
             MIE                => MIE,
             MEIE               => MEIE,
             MRET               => MRET,
             CSR_RES            => CSR_RES
         );
+    flopenrc_inst_CSRRESM : entity work.flopenrc
+        generic map(
+            WIDTH => 32
+        )
+        port map(
+            clk => clk,
+            rst => rst,
+            clr => FlushM,
+            en  => '1',
+            d   => CSR_RES,
+            q   => CSR_RES_M
+        );
+
+    flopenrc_inst_CSRRESW : entity work.flopenrc
+        generic map(
+            WIDTH => 32
+        )
+        port map(
+            clk => clk,
+            rst => rst,
+            clr => '0',
+            en  => '1',
+            d   => CSR_RES_M,
+            q   => CSR_RES_W
+        );
+    
+    
     
     ImmGen_inst : entity work.ImmGen
         port map(
@@ -447,14 +506,14 @@ begin
             Z           => Zero
         );
 
-    flopenrc_inst_ALu : entity work.flopenrc
+    flopenrc_inst_ALuM : entity work.flopenrc
         generic map(
             WIDTH => 32
         )
         port map(
             clk => clk,
             rst => rst,
-            clr => '0',
+            clr => FlushM,
             en  => '1',
             d   => Alu_Result_E,
             q   => Alu_Result_M
@@ -466,7 +525,7 @@ begin
         port map(
             clk => clk,
             rst => rst,
-            clr => '0',
+            clr => FlushM,
             en  => '1',
             d   => PCPlus4E,
             q   => PCPlus4M
@@ -478,7 +537,7 @@ begin
         port map(
             clk => clk,
             rst => rst,
-            clr => '0',
+            clr => FlushM,
             en  => '1',
             d   => INPUT_SRC_BRD,
             q   => RD2M
@@ -498,7 +557,7 @@ begin
             q   => ReadDataW
         );
     
-    flopenrc_inst_ALu_E : entity work.flopenrc
+    flopenrc_inst_ALu_W : entity work.flopenrc
         generic map(
             WIDTH => 32
         )
@@ -542,7 +601,7 @@ begin
         port map(
             clk => clk,
             rst => rst,
-            clr => '0',
+            clr => FlushM,
             en  => '1',
             d   => Result_SrcE,
             q   => Result_SrcM
@@ -567,7 +626,7 @@ begin
             ReadData   => ReadDataW,
             ALU_Res    => Alu_Result_W,
             PC_4       => PCPlus4W,
-            CSR_RES    => CSR_RES,
+            CSR_RES    => CSR_RES_W,
             Mux_Res    => ResultW
         );
 
@@ -590,16 +649,19 @@ begin
             RegWriteM   => RegWriteM,
             RDW         => instrW(11 downto 7),
             RegWriteW   => RegWriteW,
-            Result_SrcM => Result_SrcM
+            Result_SrcM => Result_SrcM,
+            TRAP        => TRAP,
+            FlushM      => FlushM
         );
-    
+    FlushM_C <= FlushM;
     WD <= RD2M;
     instrD_DATAP <= instrD;
     PC <= PCF;
     REZ <= Alu_Result_M;
-    RegWrite_W <= RegWriteW;
     funct3M <= instrM(14 downto 12);
     StallF <= not StallFT;
+    ValidE <= '1' when instrE /= zeros else '0';
     StallD <= not StallDT;
+    FlushE_C <= FlushE;
 end architecture RTL;
 

@@ -25,7 +25,9 @@ entity controlblock is
         CSWrite : out STD_LOGIC;
         MRET : out STD_LOGIC;
         JalrReg : out std_logic;
-        FlushE : in std_logic
+        FlushE : in std_logic;
+        ValidE : in STD_LOGIC;
+        FlushM : in std_logic
     );
 end entity controlblock;
 
@@ -43,6 +45,7 @@ architecture RTL of controlblock is
     signal JumpE : std_logic;
     signal Mem_Write_E : std_logic;
     signal MemWrite_M : std_logic;
+    signal MRETE : std_logic;
     
     
 begin
@@ -69,7 +72,7 @@ begin
             
         );
 
-    flopenrc_inst_MemWriteM : entity work.flopenrc
+    flopenrc_inst_MemWriteE : entity work.flopenrc
         generic map(
             WIDTH => 1
         )
@@ -81,23 +84,23 @@ begin
             d(0)   => MemWrite_D,
             q(0)   => Mem_Write_E
         );
-    flopenrc_inst : entity work.flopenrc
+    flopenrc_inst_MemWriteM : entity work.flopenrc
         generic map(
             WIDTH => 1
         )
         port map(
             clk => clk,
             rst => rst,
-            clr => clr,
+            clr => FlushM,
             en  => en,
             d(0)   => Mem_Write_E,
             q(0)   => MemWrite_M
         );
     
     
-    RegWrite <= RegWrite_I and not TRAP_INS;
-    Mem_Write <= MemWrite_M and not TRAP_INS;
-    TRAP_INS <= MEIE and MIE and irq;
+    RegWrite <= RegWrite_I;
+    Mem_Write <= MemWrite_M;
+    TRAP_INS <= MEIE and MIE and irq and ValidE;
     TRAP <= TRAP_INS;
 
 
@@ -138,10 +141,22 @@ begin
             q(0)   => JumpE
         );
     
+    flopenrc_inst_MRETE : entity work.flopenrc
+        generic map(
+            WIDTH => 1
+        )
+        port map(
+            clk => clk,
+            rst => rst,
+            clr => FlushE,
+            en  => en,
+            d(0)   => MRET_R,
+            q(0)   => MRETE
+        );
     PCsrc <= "10" when TRAP_INS = '1' else
-             "11" when MRET_R = '1' else
+             "11" when MRETE = '1' else
              "01" when (branche = '1' and (zero xor instre(12) xor instrE(14)) = '1') or (JumpE = '1') else
              "00";
-    MRET <= MRET_R;
+    MRET <= MRETE;
 end architecture RTL;
 

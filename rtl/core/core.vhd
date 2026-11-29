@@ -39,6 +39,8 @@ architecture RTL of core is
     signal MRET : std_logic;
     signal funct3M : std_logic_vector(2 downto 0);
     signal FlushE : std_logic;
+    signal ValidE : std_logic;
+    signal FlushM_C : std_logic;
     
 begin
     DataPath_inst : entity work.DataPath
@@ -68,7 +70,9 @@ begin
             irq         => irq,
             instrD_DATAP=> instr_D,
             funct3M     => funct3M, 
-            FlushE_C    => FlushE
+            FlushE_C    => FlushE,
+            ValidE      => ValidE,
+            FlushM_C    => FlushM_C
         );
     
     controlblock_inst : entity work.controlblock
@@ -94,7 +98,9 @@ begin
             CSRop       => CSRop,
             CSWrite     => CSRwrite,
             MRET        => MRET,
-            FlushE      => FlushE
+            FlushE      => FlushE,
+            ValidE      => ValidE,
+            FlushM    => FlushM_C
         );
     WriteBlock_inst : entity work.WriteBlock
         port map(
@@ -113,6 +119,5 @@ begin
             funct3      => funct3M,
             ReadData    => READDATA
         );
-    
     rez <= temp_res;
 end architecture RTL;

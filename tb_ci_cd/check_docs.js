@@ -2,9 +2,13 @@
 //
 //   node check_docs.js <cpu.html> <rtl dir> [controlunit dump]
 //
-// 1. Every entity in the page model has exactly the ports of rtl/<entity>.vhd (name, direction, width).
+// 1. Every entity in the page model has exactly the ports of rtl/<entity>.vhd (name, direction, width; a width set
+//    by a generic is the generic's name, e.g. "WIDTH").
 // 2. Every view's drawing is the real netlist: the RTL is flattened down to the blocks drawn in the view,
 //    every drawn wire must connect pins that are on one RTL net, and every RTL connection must be drawn.
+//    A pipeline-register bar ("lanes") draws several flopenrc instances as one block: each lane has the
+//    instance's d / q as <lane>_d / <lane>_q (width = its WIDTH generic), clk / rst / clr / en are shared
+//    and must be connected the same way in every lane.
 // 3. (with a dump) the page's JS copy of ControlUnit gives the same outputs as ControlUnit.vhd for every
 //    opcode / funct3 / funct7 (and rs1 = 0 / 1 for SYSTEM).
 'use strict';
@@ -33,7 +37,9 @@ function parseEntity(src) {
         const d = /^\s*([\w\s,]+?)\s*:\s*(in|out|inout)?\s*([\s\S]*)$/i.exec(decl);
         if (!d) continue;
         const v = /vector\s*\(\s*(\d+)\s+downto\s+(\d+)\s*\)/i.exec(d[3]);
-        const width = v ? Number(v[1]) - Number(v[2]) + 1 : 1;
+        // a width set by a generic (flopenrc: vector(WIDTH-1 downto 0)) is the generic's name
+        const g = !v && /vector\s*\(\s*(\w+)\s*-\s*1\s+downto\s+0\s*\)/i.exec(d[3]);
+        const width = v ? Number(v[1]) - Number(v[2]) + 1 : g ? g[1].toUpperCase() : 1;
         for (const n of d[1].split(',')) ports.push({ name: n.trim(), dir: (d[2] || 'in').toLowerCase(), width });
     }
     return { name: m[1], ports };
@@ -45,15 +51,20 @@ function parseArch(src) {
     let body = m[3].replace(/\b\w+\s*:\s*process\b[\s\S]*?end\s+process[^;]*;/gi, '')
                    .replace(/\bprocess\b[\s\S]*?end\s+process[^;]*;/gi, '');
     const instances = [];
-    const re = /(\w+)\s*:\s*entity\s+work\.(\w+)\s*(?:generic\s+map\s*\((?:[^()]|\([^()]*\))*\)\s*)?port\s+map\s*\(([\s\S]*?)\)\s*;/gi;
+    const re = /(\w+)\s*:\s*entity\s+work\.(\w+)\s*(?:generic\s+map\s*\(((?:[^()]|\([^()]*\))*)\)\s*)?port\s+map\s*\(([\s\S]*?)\)\s*;/gi;
     let im;
     while ((im = re.exec(body))) {
-        const assoc = {};
-        for (const a of splitTop(im[3], ',')) {
-            const p = /^\s*(\w+)\s*=>\s*([\s\S]+?)\s*$/.exec(a);
+        const assoc = {}, generics = {};
+        // "d(0) => x" (1-bit flopenrc) counts as a connection of formal d
+        for (const a of splitTop(im[4], ',')) {
+            const p = /^\s*(\w+)\s*(?:\([^()]*\))?\s*=>\s*([\s\S]+?)\s*$/.exec(a);
             if (p) assoc[p[1].toLowerCase()] = p[2];
         }
-        instances.push({ label: im[1], entity: im[2], assoc });
+        for (const a of splitTop(im[3] || '', ',')) {
+            const p = /^\s*(\w+)\s*=>\s*([\s\S]+?)\s*$/.exec(a);
+            if (p) generics[p[1].toUpperCase()] = p[2].trim();
+        }
+        instances.push({ label: im[1], entity: im[2], assoc, generics });
     }
     body = body.replace(re, '');
     const assigns = [];
@@ -120,11 +131,14 @@ function checkView(view, model, rtl, err) {
     const V = `view ${view.id}`;
     const uf = UF();
     const blocks = {};           // inst (lower) -> block
+    const lanes = {};            // inst (lower) -> {b, lane, width}: one flopenrc drawn as a lane of a pipeline-register bar
     const byId = {};
     for (const b of view.blocks) {
         byId[b.id] = b;
         if (b.inst) blocks[b.inst.toLowerCase()] = b;
+        for (const [lane, inst, width] of b.lanes || []) lanes[inst.toLowerCase()] = { b, lane, width };
     }
+    const sharedKind = {};       // bar pin -> 'sig' | konst text, all lanes of a bar must agree
     const pinKey = (b, p) => `pin:${b.id}.${p.toLowerCase()}`;
     const rtlPins = new Set();   // pins the RTL connects to a signal
     const konstPins = new Set(), openPins = new Set();
@@ -145,6 +159,27 @@ function checkView(view, model, rtl, err) {
             const ip = (pth ? pth + '/' : '') + inst.label;
             const child = rtl[inst.entity.toLowerCase()];
             if (!child) { err(`${V}: ${ip}: unknown entity ${inst.entity}`); continue; }
+            const ln = lanes[ip.toLowerCase()];
+            if (ln) {
+                seenInst.add(ip.toLowerCase());
+                const blk = ln.b;
+                if (blk.entity.toLowerCase() !== inst.entity.toLowerCase()) err(`${V}: bar ${blk.id} lane ${ln.lane} is ${blk.entity}, RTL instance ${ip} is ${inst.entity}`);
+                const gw = Number(inst.generics.WIDTH);
+                if (gw !== ln.width) err(`${V}: bar ${blk.id} lane ${ln.lane}: model ${ln.width} bit, RTL ${ip} WIDTH => ${inst.generics.WIDTH}`);
+                for (const [formal, a] of Object.entries(inst.assoc)) {
+                    const pin = formal === 'd' || formal === 'q' ? `${ln.lane}_${formal}` : formal;
+                    const act = actual(a);
+                    const k = pinKey(blk, pin);
+                    if (pin === formal) {
+                        const kind = act.sig ? 'sig' : act.konst ? 'konst ' + act.konst : 'open';
+                        if (sharedKind[k] === undefined) sharedKind[k] = kind;
+                        else if (sharedKind[k] !== kind) err(`${V}: bar ${blk.id}.${pin}: lane ${ln.lane} (${ip}) has ${kind}, another lane has ${sharedKind[k]}`);
+                    }
+                    if (act.sig) { uf.union(k, `${pth}|${act.sig}`); rtlPins.add(k); }
+                    else if (act.konst) konstPins.add(k); else openPins.add(k);
+                }
+                continue;
+            }
             const blk = blocks[ip.toLowerCase()];
             if (blk) {
                 seenInst.add(ip.toLowerCase());
@@ -179,10 +214,12 @@ function checkView(view, model, rtl, err) {
 
     for (const b of view.blocks) {
         if (b.inst && !seenInst.has(b.inst.toLowerCase())) err(`${V}: block ${b.id} (${b.inst}) does not exist in the RTL`);
+        for (const [lane, inst] of b.lanes || []) if (!seenInst.has(inst.toLowerCase())) err(`${V}: bar ${b.id} lane ${lane} (${inst}) does not exist in the RTL`);
         if (b.entity && !b.port) {
             const e = model.entities[b.entity];
             const drawn = new Set(Object.keys(b.pinDirs).map(s => s.toLowerCase()));
-            for (const [n] of e.ports) if (!drawn.has(n.toLowerCase())) err(`${V}: block ${b.id} does not draw port ${n}`);
+            const want = b.lanes ? barPins(b, e) : e.ports.map(p => p[0]);
+            for (const n of want) if (!drawn.has(n.toLowerCase())) err(`${V}: block ${b.id} does not draw port ${n}`);
         }
     }
 
@@ -224,9 +261,22 @@ function wirePins(w) {
     return out;
 }
 
+// pins of a pipeline-register bar: the shared flopenrc ports (clk, rst, clr, en) once, d / q once per lane as <lane>_d / <lane>_q
+function barPins(b, e) {
+    const out = [];
+    for (const [n] of e.ports) if (n !== 'd' && n !== 'q') out.push(n);
+    for (const [lane] of b.lanes) out.push(lane + '_d', lane + '_q');
+    return out;
+}
+
 function pinDirsOf(b, model) {
     const d = {};
     if (b.port) { d.p = 'x'; return d; }
+    if (b.lanes) {
+        // only the pins the model places; barPins() is what must be there
+        for (const side of Object.values(b.pins || {})) for (const s of side) { const n = s.split('@')[0]; d[n] = /_q$/.test(n) ? 'out' : 'in'; }
+        return d;
+    }
     if (b.entity) for (const [n, dir] of model.entities[b.entity].ports) d[n] = dir;
     if (b.logic) { for (const n of b.logic.in) d[n] = 'in'; d[b.logic.out] = 'out'; }
     return d;
