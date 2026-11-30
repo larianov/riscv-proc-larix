@@ -4,7 +4,8 @@
 --
 -- Spec: README "Supported instructions", "CSRs", top-level port meanings, RV32I semantics.
 -- A pipeline must give exactly the results of executing the instructions one at a time, so
--- the expectations are architectural, not per cycle. irq = 0 here (interrupts: core_irq_tb).
+-- the expectations are architectural, not per cycle. irq = mtip = msip = 0 here (interrupts:
+-- core_irq_tb), so mie.MEIE/MTIE/MSIE (bits 11/7/3) are plain read/write bits.
 --   F1 every supported instruction does what RV32I says: R-type, I-type ALU, lui, auipc,
 --      lb lh lw lbu lhu, sb sh sw, beq bne blt bge bltu bgeu, jal, jalr (bit 0 cleared),
 --      csrrw csrrs csrrc (csrrs/csrrc with rs1 = x0 only read)
@@ -157,7 +158,8 @@ begin
 
     dut : entity work.core
         port map(rst => rst, clk => clk, instr => instr, PC => fetch_a, PC_OLD => PC, Illegal => Illegal, rez => rez,
-                 OUT_OF_MEMORY_DATA => mem_rd, WD => WD, WE => WE, irq => '0');
+                 OUT_OF_MEMORY_DATA => mem_rd, WD => WD, WE => WE, irq => '0',
+                 mtip_ALARM => '0', msip_IRQ_SOFT => '0');
 
     ---------------------------------------------------------------- program generator
     gen : process
@@ -298,7 +300,7 @@ begin
         type reg_array is array (0 to 31) of word_t;
         variable regs : reg_array := (others => (others => '0'));
         variable pc_m : natural := BASE;
-        variable s_mie, s_mpie, s_meie : std_logic := '0';
+        variable s_mie, s_mpie, s_meie, s_mtie, s_msie : std_logic := '0';
         variable s_mtvec, s_mepc, s_mcause : word_t := (others => '0');
         -- hazard bookkeeping: dynamic index of the last writer of each register and its kind
         type int_array is array (0 to 31) of integer;
@@ -320,11 +322,11 @@ begin
         begin
             case num is
                 when x"300" => v(3) := s_mie; v(7) := s_mpie;
-                when x"304" => v(11) := s_meie;
+                when x"304" => v(11) := s_meie; v(7) := s_mtie; v(3) := s_msie;
                 when x"305" => v := s_mtvec;
                 when x"341" => v := s_mepc;
                 when x"342" => v := s_mcause;
-                when others => null;                              -- mip = irq = 0, unknown = 0
+                when others => null;                              -- mip = 0 (irq, mtip, msip tied 0), unknown = 0
             end case;
             return v;
         end function;
@@ -333,7 +335,7 @@ begin
         begin
             case num is
                 when x"300" => s_mie := v(3); s_mpie := v(7);
-                when x"304" => s_meie := v(11);
+                when x"304" => s_meie := v(11); s_mtie := v(7); s_msie := v(3);
                 when x"305" => s_mtvec := v;
                 when x"341" => s_mepc := v;
                 when x"342" => s_mcause := v;

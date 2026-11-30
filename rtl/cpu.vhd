@@ -13,22 +13,26 @@ entity cpu is
 end entity cpu;
 
 architecture RTL of cpu is
-    signal rez          : std_logic_vector(31 downto 0);
-    signal instr        : std_logic_vector(31 downto 0) := (others => '0');
-    signal PC_s         : std_logic_vector(31 downto 0) := (others => '0');
-    signal ReadData     : std_logic_vector(31 downto 0);
-    signal WE           : std_logic_vector(3 downto 0);
-    signal WD           : std_logic_vector(31 downto 0);
-    signal WE3M_1       : std_logic_vector(3 downto 0);
-    signal intersel     : std_logic_vector(1 downto 0);
-    signal RDsel        : std_logic_vector(2 downto 0);
-    signal instr_boot   : std_logic_vector(31 downto 0);
-    signal PC_FOR_MMIO  : std_logic_vector(31 downto 0);
-    signal instr_ram    : std_logic_vector(31 downto 0);
-    signal MEMRAM       : std_logic_vector(31 downto 0);
-    signal MEMROM       : std_logic_vector(31 downto 0);
-    signal RDsel_To_Mux : std_logic_vector(2 downto 0);
-    
+    signal rez           : std_logic_vector(31 downto 0);
+    signal instr         : std_logic_vector(31 downto 0) := (others => '0');
+    signal PC_s          : std_logic_vector(31 downto 0) := (others => '0');
+    signal ReadData      : std_logic_vector(31 downto 0);
+    signal WE            : std_logic_vector(3 downto 0);
+    signal WD            : std_logic_vector(31 downto 0);
+    signal WE3M_1        : std_logic_vector(3 downto 0);
+    signal intersel      : std_logic_vector(1 downto 0);
+    signal RDsel         : std_logic_vector(2 downto 0);
+    signal instr_boot    : std_logic_vector(31 downto 0);
+    signal PC_FOR_MMIO   : std_logic_vector(31 downto 0);
+    signal instr_ram     : std_logic_vector(31 downto 0);
+    signal MEMRAM        : std_logic_vector(31 downto 0);
+    signal MEMROM        : std_logic_vector(31 downto 0);
+    signal RDsel_To_Mux  : std_logic_vector(2 downto 0);
+    signal We3_4         : std_logic_vector(3 downto 0);
+    signal Clint_RD      : std_logic_vector(31 downto 0);
+    signal mtip_ALARM    : std_logic;
+    signal msip_IRQ_SOFT : std_logic;
+
 begin
     unifiedmem_inst : entity work.unifiedmem
         generic map(
@@ -68,7 +72,9 @@ begin
             OUT_OF_MEMORY_DATA => ReadData,
             WD                 => WD,
             WE                 => WE,
-            irq                => irq
+            irq                => irq,
+            mtip_ALARM         => mtip_ALARM,
+            msip_IRQ_SOFT      => msip_IRQ_SOFT
         );
     MMIO_inst : entity work.MMIO
         port map(
@@ -78,11 +84,24 @@ begin
             WE3M_1   => WE3M_1,
             WE3_2    => open,
             We_3     => open,
-            We_4     => open,
+            We3_4    => We3_4,
             We_5     => open,
             RDsel    => RDsel,
             intersel => intersel
         );
+
+    Clint_inst : entity work.Clint
+        port map(
+            clk           => clk,
+            rst           => rst,
+            address       => rez(15 downto 0),
+            WD            => WD,
+            WE            => We3_4,
+            RD            => Clint_RD,
+            mtip_ALARM    => mtip_ALARM,
+            msip_IRQ_SOFT => msip_IRQ_SOFT
+        );
+
     interselmux_inst : entity work.interselmux
         port map(
             instr_boot => instr_boot,
@@ -104,7 +123,7 @@ begin
             MEMROM   => MEMROM,
             UART     => (others => '0'),
             PLIC     => (others => '0'),
-            CLINT    => (others => '0'),
+            CLINT    => Clint_RD,
             GPIO     => (others => '0'),
             ReadData => ReadData
         );

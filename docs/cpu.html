@@ -180,13 +180,13 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
 {
 "entities": {
   "cpu": {"file":"rtl/cpu.vhd","ports":[["clk","in",1],["rst","in",1],["Illegal","out",1],["irq","in",1],["RezOUT","out",32]],
-    "desc":"Top level: the core, the boot ROM, the unified RAM, the MMIO address decoder and the two muxes that pick where instructions and load data come from.","tests":["cpu_boot_tb","tb_uni/cpu_fib_tb"]},
-  "core": {"file":"rtl/core/core.vhd","ports":[["rst","in",1],["clk","in",1],["irq","in",1],["instr","in",32],["PC","out",32],["PC_OLD","out",32],["Illegal","out",1],["rez","out",32],["OUT_OF_MEMORY_DATA","in",32],["WD","out",32],["WE","out",4]],
-    "desc":"The 5-stage pipelined core (F → D → E → M → W): <b>DataPath</b> (with the pipeline registers and the hazard unit) + <b>controlblock</b> + <b>WriteBlock</b> / <b>ReadBlock</b>. The memories are synchronous (registered reads, 1 cycle): <code>PC</code> is the <i>next</i> fetch address presented to them, <code>instr</code> is the word at the previous edge's <code>PC</code>, i.e. at <code>PC_OLD</code> (= PCF, the fetch-stage PC, used by MMIO to pick the instruction source). Data goes out on <code>rez</code> (address), <code>WD</code>, <code>WE[3:0]</code> in M; the load word comes back on <code>OUT_OF_MEMORY_DATA</code> one edge later, in W. Double-click to open.","tests":["core_tb","core_irq_tb"],"drill":"core","deps":{"*":[]}},
-  "DataPath": {"file":"rtl/core/datapath/DataPath.vhd","ports":[["clk","in",1],["rst","in",1],["PC_Src","in",2],["ImmSrc","in",3],["instr","in",32],["instrD_DATAP","out",32],["AluSRCA","in",2],["AluSrcB","in",1],["alu_control","in",4],["RegWrite","in",1],["Zero","out",1],["REZ","out",32],["PC","out",32],["ReadData","in",32],["Result_Src","in",2],["WD","out",32],["JalrReg","in",1],["TRAP","in",1],["CSRwrite","in",1],["CSRop","in",2],["MIE","out",1],["MEIE","out",1],["MRET","in",1],["irq","in",1],["funct3M","out",3],["FlushE_C","out",1],["ValidE","out",1],["FlushM_C","out",1],["PC_OLD","out",32],["funct3W","out",3],["rezW","out",32]],
-    "desc":"All 32-bit datapath blocks (blue tint), the IF/ID, ID/EX, EX/MEM, MEM/WB registers (except the controlblock part), the forwarding muxes and the hazard unit. Takes the decoded control of the instruction in D and carries it along. <code>instrD_DATAP</code> = instruction in D (to the decoder), <code>WD</code> = store data in M, <code>REZ</code> = ALU result in M (data address), <code>PC</code> = next fetch address (PCNext, or PCF while F is stalled / in reset), <code>PC_OLD</code> = PCF, <code>rezW</code> / <code>funct3W</code> = ALU result / funct3 in W (for ReadBlock). <code>ReadData</code> arrives in W straight from the synchronous memory, so MEM/WB has no ReadData lane.","tests":["core_tb","core_irq_tb"]},
-  "controlblock": {"file":"rtl/core/control/controlblock.vhd","ports":[["clk","in",1],["rst","in",1],["instrD","in",32],["zero","in",1],["Illegal","out",1],["RegWrite","out",1],["ASrc","out",2],["BSrc","out",1],["ImmSrc","out",3],["alu_control","out",4],["PCsrc","out",2],["Result_Src","out",2],["Mem_Write","out",1],["irq","in",1],["MIE","in",1],["MEIE","in",1],["TRAP","out",1],["CSRop","out",2],["CSWrite","out",1],["MRET","out",1],["JalrReg","out",1],["FlushE","in",1],["ValidE","in",1],["FlushM","in",1]],
-    "desc":"ControlUnit (decode in D) plus the control that has to be decided later (violet tint): its own ID/EX register for Branch / Jump / MRET / MemWrite / instr, the EX/MEM register for MemWrite, the PCSrc logic (in E) and the interrupt gate <code>TRAP = irq·MIE·MEIE·ValidE</code> (in E).","tests":["controlblock_tb"]},
+    "desc":"Top level: the core, the boot ROM, the unified RAM, the CLINT (timer + software interrupt), the MMIO address decoder and the two muxes that pick where instructions and load data come from.","tests":["cpu_boot_tb","tb_uni/cpu_fib_tb"]},
+  "core": {"file":"rtl/core/core.vhd","ports":[["rst","in",1],["clk","in",1],["irq","in",1],["instr","in",32],["PC","out",32],["PC_OLD","out",32],["Illegal","out",1],["rez","out",32],["OUT_OF_MEMORY_DATA","in",32],["WD","out",32],["WE","out",4],["mtip_ALARM","in",1],["msip_IRQ_SOFT","in",1]],
+    "desc":"The 5-stage pipelined core (F → D → E → M → W): <b>DataPath</b> (with the pipeline registers and the hazard unit) + <b>controlblock</b> + <b>WriteBlock</b> / <b>ReadBlock</b>. The memories are synchronous (registered reads, 1 cycle): <code>PC</code> is the <i>next</i> fetch address presented to them, <code>instr</code> is the word at the previous edge's <code>PC</code>, i.e. at <code>PC_OLD</code> (= PCF, the fetch-stage PC, used by MMIO to pick the instruction source). Data goes out on <code>rez</code> (address), <code>WD</code>, <code>WE[3:0]</code> in M; the load word comes back on <code>OUT_OF_MEMORY_DATA</code> one edge later, in W. Interrupt inputs: <code>irq</code> (external pin), <code>mtip_ALARM</code> / <code>msip_IRQ_SOFT</code> (timer / software, from the CLINT). Double-click to open.","tests":["core_tb","core_irq_tb"],"drill":"core","deps":{"*":[]}},
+  "DataPath": {"file":"rtl/core/datapath/DataPath.vhd","ports":[["clk","in",1],["rst","in",1],["PC_Src","in",2],["ImmSrc","in",3],["instr","in",32],["instrD_DATAP","out",32],["AluSRCA","in",2],["AluSrcB","in",1],["alu_control","in",4],["RegWrite","in",1],["Zero","out",1],["REZ","out",32],["PC","out",32],["ReadData","in",32],["Result_Src","in",2],["WD","out",32],["JalrReg","in",1],["TRAP","in",1],["CSRwrite","in",1],["CSRop","in",2],["MRET","in",1],["irq_ext","in",1],["funct3M","out",3],["FlushE_C","out",1],["ValidE","out",1],["FlushM_C","out",1],["PC_OLD","out",32],["funct3W","out",3],["rezW","out",32],["mtip_ALARM","in",1],["msip_IRQ_SOFT","in",1],["Fin_Irq","out",1]],
+    "desc":"All 32-bit datapath blocks (blue tint), the IF/ID, ID/EX, EX/MEM, MEM/WB registers (except the controlblock part), the forwarding muxes and the hazard unit. Takes the decoded control of the instruction in D and carries it along. <code>instrD_DATAP</code> = instruction in D (to the decoder), <code>WD</code> = store data in M, <code>REZ</code> = ALU result in M (data address), <code>PC</code> = next fetch address (PCNext, or PCF while F is stalled / in reset), <code>PC_OLD</code> = PCF, <code>rezW</code> / <code>funct3W</code> = ALU result / funct3 in W (for ReadBlock), <code>Fin_Irq</code> = an enabled interrupt is pending (from CSRblock, to controlblock). <code>ReadData</code> arrives in W straight from the synchronous memory, so MEM/WB has no ReadData lane.","tests":["core_tb","core_irq_tb"]},
+  "controlblock": {"file":"rtl/core/control/controlblock.vhd","ports":[["clk","in",1],["rst","in",1],["instrD","in",32],["zero","in",1],["Illegal","out",1],["RegWrite","out",1],["ASrc","out",2],["BSrc","out",1],["ImmSrc","out",3],["alu_control","out",4],["PCsrc","out",2],["Result_Src","out",2],["Mem_Write","out",1],["irq_From_Csr","in",1],["TRAP","out",1],["CSRop","out",2],["CSWrite","out",1],["MRET","out",1],["JalrReg","out",1],["FlushE","in",1],["ValidE","in",1],["FlushM","in",1]],
+    "desc":"ControlUnit (decode in D) plus the control that has to be decided later (violet tint): its own ID/EX register for Branch / Jump / MRET / MemWrite / instr, the EX/MEM register for MemWrite, the PCSrc logic (in E) and the interrupt gate <code>TRAP = irq_From_Csr·ValidE</code> (in E; <code>irq_From_Csr</code> = <code>Fin_Irq</code> of CSRblock, which does the enable masking).","tests":["controlblock_tb"]},
   "flopenrc": {"file":"rtl/core/flopenrc.vhd","ports":[["clk","in",1],["rst","in",1],["clr","in",1],["en","in",1],["d","in","WIDTH"],["q","out","WIDTH"]],
     "desc":"Pipeline register (generic <code>WIDTH</code>): on the rising edge, <code>rst</code> → 0; else if <code>en</code>: <code>clr</code> → 0 (bubble = all zeros), else q ← d. A stalled register (en = 0) keeps its value even when clr = 1. The schematic draws all flopenrc of one stage boundary as one bar; each lane is one instance.","tests":["small_blocks_tb"]},
   "HazardController": {"file":"rtl/core/HazardController.vhd","ports":[["StallF","out",1],["StallD","out",1],["FlushD","out",1],["Rs1D","in",5],["Rs2D","in",5],["Rs1E","in",5],["Rs2E","in",5],["RDE","in",5],["FlushE","out",1],["FlushM","out",1],["PCsrcE","in",2],["ForwardAE","out",2],["ForwardBE","out",2],["Result_SrcE","in",2],["RdM","in",5],["RegWriteM","in",1],["RDW","in",5],["RegWriteW","in",1],["Result_SrcM","in",2],["TRAP","in",1]],
@@ -228,11 +228,11 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
   "alu": {"file":"rtl/core/datapath/alu.vhd","ports":[["A_input","in",32],["B_input","in",32],["alu_control","in",4],["res_out","out",32],["Z","out",1]],
     "desc":"32-bit ALU. <code>Z</code> = 1 when the result is 0; the branch decision uses it (sub for beq/bne, slt/sltu for the rest). Shift amount = B[4:0].","tests":["alu_tb"],
     "enc":[["0000","add"],["1000","sub"],["0001","sll"],["0010","slt (signed)"],["0011","sltu"],["0100","xor"],["0101","srl"],["1101","sra"],["0110","or"],["0111","and"]]},
-  "CSRblock": {"file":"rtl/core/datapath/CSRblock.vhd","ports":[["clk","in",1],["rst","in",1],["w_DATA","in",32],["mtvec_handler_addr","out",32],["mepc_ret_addr_in","in",32],["mepc_ret_addr_out","out",32],["TRAP","in",1],["CSRwrite","in",1],["CSROp","in",2],["CSRnum","in",12],["irq","in",1],["MIE","out",1],["MEIE","out",1],["MRET","in",1],["CSR_RES","out",32]],
-    "desc":"Machine-mode CSRs, read and written in <b>E</b>. <code>CSR_RES</code> is the old value of CSR <code>instrE[31:20]</code> (goes to rd through EX/MEM and MEM/WB). The write data is the forwarded rs1. On the clock edge, in priority order: <b>TRAP</b>: mepc ← PCE, mcause ← 0x8000_000B, MPIE ← MIE, MIE ← 0. <b>MRET</b>: MIE ← MPIE, MPIE ← 1. <b>CSRwrite</b>: CSR ← rs1 / old | rs1 / old & ~rs1. Unknown CSRs read 0. Everything resets to 0.",
+  "CSRblock": {"file":"rtl/core/datapath/CSRblock.vhd","ports":[["clk","in",1],["rst","in",1],["w_DATA","in",32],["mtvec_handler_addr","out",32],["mepc_ret_addr_in","in",32],["mepc_ret_addr_out","out",32],["TRAP","in",1],["CSRwrite","in",1],["CSROp","in",2],["CSRnum","in",12],["irq_ext","in",1],["MRET","in",1],["Fin_Irq","out",1],["mtip_ALARM","in",1],["msip_IRQ_SOFT","in",1],["CSR_RES","out",32]],
+    "desc":"Machine-mode CSRs, read and written in <b>E</b>. <code>CSR_RES</code> is the old value of CSR <code>instrE[31:20]</code> (goes to rd through EX/MEM and MEM/WB). The write data is the forwarded rs1. On the clock edge, in priority order: <b>TRAP</b>: mepc ← PCE, mcause ← code of the highest-priority pending and enabled source (external 0x8000_000B &gt; software 0x8000_0003 &gt; timer 0x8000_0007), MPIE ← MIE, MIE ← 0. <b>MRET</b>: MIE ← MPIE, MPIE ← 1. <b>CSRwrite</b>: CSR ← rs1 / old | rs1 / old & ~rs1. Unknown CSRs read 0. Everything resets to 0. <code>Fin_Irq</code> = mstatus.MIE · (MEIE·irq_ext + MTIE·mtip_ALARM + MSIE·msip_IRQ_SOFT), combinational, to the TRAP gate.",
     "tests":["csrblock_tb","core_irq_tb"],
-    "enc":[["0x300 mstatus","bit 3 MIE, bit 7 MPIE"],["0x304 mie","bit 11 MEIE"],["0x305 mtvec","handler address"],["0x341 mepc","return address"],["0x342 mcause","0x8000_000B after a trap"],["0x344 mip","bit 11 = irq (read only)"]],
-    "deps":{"CSR_RES":["CSRnum"],"mtvec_handler_addr":[],"mepc_ret_addr_out":[],"MIE":[],"MEIE":[]}},
+    "enc":[["0x300 mstatus","bit 3 MIE, bit 7 MPIE"],["0x304 mie","bit 3 MSIE, bit 7 MTIE, bit 11 MEIE"],["0x305 mtvec","handler address"],["0x341 mepc","return address"],["0x342 mcause","0x8000_000B / _0003 / _0007 after a trap (external / software / timer)"],["0x344 mip","bit 3 = msip, bit 7 = mtip, bit 11 = irq (read only)"]],
+    "deps":{"CSR_RES":["CSRnum"],"mtvec_handler_addr":[],"mepc_ret_addr_out":[],"Fin_Irq":["irq_ext","mtip_ALARM","msip_IRQ_SOFT"]}},
   "result_mux": {"file":"rtl/core/datapath/result_mux.vhd","ports":[["Result_Src","in",2],["ReadData","in",32],["ALU_Res","in",32],["PC_4","in",32],["CSR_RES","in",32],["Mux_Res","out",32]],
     "desc":"What is written to rd, in W (ResultW). Also forwarded to the E stage.","tests":["small_blocks_tb","core_tb"],"enc":[["00","ALU result"],["01","load data"],["10","PC + 4 (jal / jalr)"],["11","old CSR value"]]},
   "bootrom": {"file":"rtl/bootrom.vhd","ports":[["PC","in",32],["address","in",32],["RD","out",32],["clk","in",1],["instr_out","out",32]],
@@ -241,27 +241,31 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
   "unifiedmem": {"file":"rtl/unifiedmem.vhd","ports":[["PC","in",32],["instr_out","out",32],["clk","in",1],["address","in",32],["wD","in",32],["WE","in",4],["RD","out",32]],
     "desc":"128-word RAM loaded from <code>hex.hex</code>, holds both program and data. Synchronous (registered) instruction and data reads and a byte-enable write, all on the rising edge (inferable as block RAM); read-during-write of the same word is unspecified. Index = address / 4 mod 128.","tests":["unifiedmem_tb"],
     "deps":{"instr_out":["PC"],"RD":["address"]}},
-  "MMIO": {"file":"rtl/MMIO.vhd","ports":[["MemWrite","in",4],["PC","in",32],["address","in",32],["WE3M_1","out",4],["WE3_2","out",4],["We_3","out",1],["We_4","out",1],["We_5","out",1],["RDsel","out",3],["intersel","out",2]],
-    "desc":"Address decoder. <code>intersel</code> from <code>PC_OLD</code> (the fetch-stage PC: where the instruction now on the memory output came from), <code>RDsel</code> and the write enables from the data address. Only the RAM write enable is connected; UART / PLIC / CLINT / GPIO are left open.","tests":["mmio_tb"],
-    "enc":[["RAM 0x8000_0000–","RDsel 000, WE3M_1 = WE"],["ROM 0x0000_1000–0x0000_1FFF","001, read only"],["UART 0x1000_0000–0x1000_00FF","010, WE3_2"],["PLIC 0x0C00_0000–0x0FFF_FFFF","011, We_3"],["CLINT 0x0200_0000–0x0200_FFFF","100, We_4"],["GPIO 0x1000_1000","101, We_5"],["anything else","101, no write"],["intersel","00 PC in ROM, 01 PC ≥ 0x8000_0000, 10 else"]],
-    "deps":{"intersel":["PC"],"RDsel":["address"],"WE3M_1":["address","MemWrite"],"WE3_2":["address","MemWrite"],"We_3":["address","MemWrite"],"We_4":["address","MemWrite"],"We_5":["address","MemWrite"]}},
+  "MMIO": {"file":"rtl/MMIO.vhd","ports":[["MemWrite","in",4],["PC","in",32],["address","in",32],["WE3M_1","out",4],["WE3_2","out",4],["We_3","out",1],["We3_4","out",4],["We_5","out",1],["RDsel","out",3],["intersel","out",2]],
+    "desc":"Address decoder. <code>intersel</code> from <code>PC_OLD</code> (the fetch-stage PC: where the instruction now on the memory output came from), <code>RDsel</code> and the write enables from the data address. The RAM and CLINT write enables are connected; UART / PLIC / GPIO are left open.","tests":["mmio_tb"],
+    "enc":[["RAM 0x8000_0000–","RDsel 000, WE3M_1 = WE"],["ROM 0x0000_1000–0x0000_1FFF","001, read only"],["UART 0x1000_0000–0x1000_00FF","010, WE3_2"],["PLIC 0x0C00_0000–0x0FFF_FFFF","011, We_3"],["CLINT 0x0200_0000–0x0200_FFFF","100, We3_4 = WE"],["GPIO 0x1000_1000","101, We_5"],["anything else","101, no write"],["intersel","00 PC in ROM, 01 PC ≥ 0x8000_0000, 10 else"]],
+    "deps":{"intersel":["PC"],"RDsel":["address"],"WE3M_1":["address","MemWrite"],"WE3_2":["address","MemWrite"],"We_3":["address","MemWrite"],"We3_4":["address","MemWrite"],"We_5":["address","MemWrite"]}},
+  "Clint": {"file":"rtl/Clint.vhd","ports":[["clk","in",1],["rst","in",1],["address","in",16],["WD","in",32],["WE","in",4],["RD","out",32],["mtip_ALARM","out",1],["msip_IRQ_SOFT","out",1]],
+    "desc":"Core-local interruptor at 0x0200_0000 (<code>address</code> = rez[15:0]): 64-bit <code>mtime</code> (+1 every clock), <code>mtimecmp</code> (all ones after reset), <code>msip</code>. Only word writes (<code>WE = 1111</code>) change a register. <code>RD</code> is registered like the memories. <code>mtip_ALARM</code> = mtime ≥ mtimecmp (registered, one cycle late), <code>msip_IRQ_SOFT</code> = msip bit 0. Asynchronous reset.","tests":["clint_tb"],
+    "enc":[["0x0000 msip","bit 0 = software interrupt"],["0x4000 / 0x4004","mtimecmp low / high"],["0xBFF8 / 0xBFFC","mtime low / high"],["other","reads 0, writes ignored"]],
+    "deps":{"RD":["address"],"mtip_ALARM":[],"msip_IRQ_SOFT":[]}},
   "interselmux": {"file":"rtl/interselmux.vhd","ports":[["instr_boot","in",32],["instr_ram","in",32],["S","in",2],["instr_R","out",32]],
     "desc":"Instruction source.","tests":["mmio_tb"],"enc":[["00","boot ROM"],["01","RAM"],["1x","0x0000_0000"]]},
   "ReadDatamux": {"file":"rtl/ReadDatamux.vhd","ports":[["S","in",3],["MEMRAM","in",32],["MEMROM","in",32],["UART","in",32],["PLIC","in",32],["CLINT","in",32],["GPIO","in",32],["ReadData","out",32]],
-    "desc":"Load data source. UART / PLIC / CLINT / GPIO inputs are tied to 0 in cpu.vhd for now.","tests":["mmio_tb"],"enc":[["000","RAM"],["001","boot ROM"],["010","UART"],["011","PLIC"],["100","CLINT"],["101","GPIO"],["11x","0"]]}
+    "desc":"Load data source. UART / PLIC / GPIO inputs are tied to 0 in cpu.vhd for now; CLINT is <code>Clint_RD</code>.","tests":["mmio_tb"],"enc":[["000","RAM"],["001","boot ROM"],["010","UART"],["011","PLIC"],["100","CLINT"],["101","GPIO"],["11x","0"]]}
 },
 "views": [
 {
- "id":"cpu","title":"cpu (top level)","entity":"cpu","w":1700,"h":1120,
- "frame":[30,30,1640,1060],
+ "id":"cpu","title":"cpu (top level)","entity":"cpu","w":1700,"h":1320,
+ "frame":[30,30,1640,1260],
  "blocks":[
   {"id":"P_clk","port":"clk","x":60,"y":180,"face":"r","label":"clk"},
   {"id":"P_rst","port":"rst","x":60,"y":220,"face":"r","label":"rst"},
   {"id":"P_irq","port":"irq","x":60,"y":260,"face":"r","label":"irq"},
-  {"id":"P_Illegal","port":"Illegal","x":230,"y":1060,"face":"t","label":"Illegal"},
-  {"id":"P_RezOUT","port":"RezOUT","x":700,"y":1060,"face":"t","label":"RezOUT"},
+  {"id":"P_Illegal","port":"Illegal","x":230,"y":1260,"face":"t","label":"Illegal"},
+  {"id":"P_RezOUT","port":"RezOUT","x":700,"y":1260,"face":"t","label":"RezOUT"},
   {"id":"core","inst":"core_inst","entity":"core","shape":"rect","group":"core","x":150,"y":120,"w":300,"h":800,"label":"core","sub":"double-click to open",
-   "pins":{"l":["clk@60","rst@100","irq@140"],"r":["PC@80","PC_OLD@120","instr@200","rez@400","WD@460","WE@520","OUT_OF_MEMORY_DATA@765"],"b":["Illegal@80"]}},
+   "pins":{"l":["clk@60","rst@100","irq@140"],"r":["PC@80","PC_OLD@120","instr@200","rez@400","WD@460","WE@520","OUT_OF_MEMORY_DATA@765"],"b":["Illegal@80","msip_IRQ_SOFT@150","mtip_ALARM@250"]}},
   {"id":"isel","inst":"interselmux_inst","entity":"interselmux","shape":"mux","flip":true,"group":"cpu","x":620,"y":260,"w":50,"h":120,"label":"interselmux",
    "pins":{"r":["instr_boot@30","instr_ram@70"],"l":["instr_R@60"],"b":["S@25"]},"codes":{"instr_boot":"00","instr_ram":"01"},"mux":{"sel":"S","map":{"00":"instr_boot","01":"instr_ram"}}},
   {"id":"rdmux","inst":"ReadDatamux_inst","entity":"ReadDatamux","shape":"mux","flip":true,"group":"cpu","x":620,"y":770,"w":55,"h":240,"label":"ReadDatamux",
@@ -269,17 +273,19 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
    "codes":{"MEMRAM":"000","MEMROM":"001","UART":"010","PLIC":"011","CLINT":"100","GPIO":"101"},
    "mux":{"sel":"S","map":{"000":"MEMRAM","001":"MEMROM","010":"UART","011":"PLIC","100":"CLINT","101":"GPIO"}}},
   {"id":"mmio","inst":"MMIO_inst","entity":"MMIO","shape":"rect","group":"cpu","x":800,"y":440,"w":260,"h":220,"label":"MMIO","sub":"address decoder",
-   "pins":{"l":["PC@40","address@80","MemWrite@200"],"t":["intersel@40"],"b":["RDsel@40"],"r":["WE3M_1@40","WE3_2@100","We_3@130","We_4@160","We_5@190"]}},
+   "pins":{"l":["PC@40","address@80","MemWrite@200"],"t":["intersel@40"],"b":["RDsel@40"],"r":["WE3M_1@40","WE3_2@100","We_3@130","We3_4@160","We_5@190"]}},
   {"id":"rdsel","inst":"RdselReg_inst","entity":"RdselReg","shape":"reg","group":"cpu","x":780,"y":720,"w":120,"h":60,"label":"RdselReg",
    "pins":{"t":["RdselReg@60"],"l":["RDsel@30"],"r":["clk@20","rst@45"]}},
   {"id":"rom","inst":"bootrom_inst","entity":"bootrom","shape":"rect","group":"cpu","x":1300,"y":120,"w":280,"h":200,"label":"boot ROM","sub":"bootrom.vhd · boot.hex · 0x0000_1000",
    "pins":{"l":["PC@30","address@80","instr_out@130","RD@170"],"b":["clk@40"]}},
   {"id":"um","inst":"unifiedmem_inst","entity":"unifiedmem","shape":"rect","group":"cpu","x":1300,"y":420,"w":280,"h":300,"label":"RAM","sub":"unifiedmem.vhd · hex.hex · 0x8000_0000",
-   "pins":{"l":["PC@30","instr_out@80","address@130","wD@180","WE@220","RD@260"],"b":["clk@40"]}}
+   "pins":{"l":["PC@30","instr_out@80","address@130","wD@180","WE@220","RD@260"],"b":["clk@40"]}},
+  {"id":"clint","inst":"Clint_inst","entity":"Clint","shape":"rect","group":"cpu","x":800,"y":1060,"w":380,"h":110,"label":"CLINT","sub":"mtime · mtimecmp · msip · 0x0200_0000",
+   "pins":{"r":["address@25","WD@55","WE@85"],"l":["RD@30"],"b":["mtip_ALARM@110","clk@240","rst@265","msip_IRQ_SOFT@330"]}}
  ],
  "wires":[
-  {"id":"clk","kind":"clk","paths":[["P_clk.p","core.clk"]],"stubs":["um.clk","rom.clk","rdsel.clk"],"label":"clk"},
-  {"id":"rst","kind":"clk","paths":[["P_rst.p","core.rst"]],"stubs":["rdsel.rst"],"label":"rst"},
+  {"id":"clk","kind":"clk","paths":[["P_clk.p","core.clk"]],"stubs":["um.clk","rom.clk","rdsel.clk","clint.clk"],"label":"clk"},
+  {"id":"rst","kind":"clk","paths":[["P_rst.p","core.rst"]],"stubs":["rdsel.rst","clint.rst"],"label":"rst"},
   {"id":"irq","kind":"ctrl","sig":"irq","paths":[["P_irq.p","core.irq"]]},
   {"id":"Illegal","kind":"ctrl","sig":"Illegal","paths":[["core.Illegal","P_Illegal.p"]]},
   {"id":"PC","label":"PC (next fetch address)","paths":[["core.PC","x:1200","y:150","rom.PC"],["@1200,200","y:450","um.PC"]]},
@@ -288,16 +294,20 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
   {"id":"instr_ram","label":"instr (RAM)","paths":[["um.instr_out","x:1100","y:330","isel.instr_ram"]]},
   {"id":"instr","label":"instr","paths":[["isel.instr_R","core.instr"]]},
   {"id":"intersel","kind":"ctrl","sig":"intersel","paths":[["mmio.intersel","y:415","x:645","isel.S"]]},
-  {"id":"rez","label":"rez = address","paths":[["core.rez","mmio.address"],["@720,520","y:1030","x:1250","y:550","um.address"],["@1250,550","y:200","rom.address"],["@720,1030","x:700","P_RezOUT.p"]]},
-  {"id":"WD","label":"WD","paths":[["core.WD","x:740","y:705","x:1235","y:600","um.wD"]]},
+  {"id":"rez","label":"rez = address","paths":[["core.rez","mmio.address"],["@720,520","y:1030","x:1250","y:550","um.address"],["@1250,550","y:200","rom.address"],["@720,1030","x:700","P_RezOUT.p"],["@1250,1030","y:1085","#[15:0]","clint.address"]]},
+  {"id":"WD","label":"WD","paths":[["core.WD","x:740","y:705","x:1235","y:600","um.wD"],["@1235,705","y:1115","clint.WD"]]},
   {"id":"WE","kind":"ctrl","sig":"WE","label":"WE[3:0]","paths":[["core.WE","mmio.MemWrite"]]},
   {"id":"WE3M_1","kind":"ctrl","sig":"WE3M_1","paths":[["mmio.WE3M_1","x:1150","y:640","um.WE"]]},
-  {"id":"o1","open":true,"pin":"mmio.WE3_2"},{"id":"o2","open":true,"pin":"mmio.We_3"},{"id":"o3","open":true,"pin":"mmio.We_4"},{"id":"o4","open":true,"pin":"mmio.We_5"},
+  {"id":"o1","open":true,"pin":"mmio.WE3_2"},{"id":"o2","open":true,"pin":"mmio.We_3"},{"id":"o4","open":true,"pin":"mmio.We_5"},
+  {"id":"We3_4","kind":"ctrl","sig":"We3_4","label":"We3_4","paths":[["mmio.We3_4","x:1210","y:1145","clint.WE"]]},
   {"id":"RDsel","kind":"ctrl","sig":"RDsel","label":"RDsel (M)","paths":[["mmio.RDsel","rdsel.RdselReg"]]},
   {"id":"RDselW","kind":"ctrl","sig":"RDsel","label":"RDsel (W)","paths":[["rdsel.RDsel","x:647","rdmux.S"]]},
   {"id":"MEMRAM","label":"RD (RAM)","paths":[["um.RD","x:1180","y:795","rdmux.MEMRAM"]]},
   {"id":"MEMROM","label":"RD (ROM)","paths":[["rom.RD","x:1275","y:830","rdmux.MEMROM"]]},
-  {"id":"k1","konst":"0  UART","pin":"rdmux.UART"},{"id":"k2","konst":"0  PLIC","pin":"rdmux.PLIC"},{"id":"k3","konst":"0  CLINT","pin":"rdmux.CLINT"},{"id":"k4","konst":"0  GPIO","pin":"rdmux.GPIO"},
+  {"id":"k1","konst":"0  UART","pin":"rdmux.UART"},{"id":"k2","konst":"0  PLIC","pin":"rdmux.PLIC"},{"id":"k4","konst":"0  GPIO","pin":"rdmux.GPIO"},
+  {"id":"Clint_RD","label":"RD (CLINT)","paths":[["clint.RD","x:760","y:940","rdmux.CLINT"]]},
+  {"id":"mtip_ALARM","kind":"ctrl","sig":"mtip_ALARM","label":"mtip_ALARM","paths":[["clint.mtip_ALARM","y:1195","x:400","core.mtip_ALARM"]]},
+  {"id":"msip_IRQ_SOFT","kind":"ctrl","sig":"msip_IRQ_SOFT","label":"msip_IRQ_SOFT","paths":[["clint.msip_IRQ_SOFT","y:1215","x:300","core.msip_IRQ_SOFT"]]},
   {"id":"ReadData","label":"ReadData","paths":[["rdmux.ReadData","core.OUT_OF_MEMORY_DATA"]]}
  ]
 },
@@ -307,7 +317,9 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
   {"id": "P_PC", "port": "PC", "x": 60, "y": 640, "face": "r", "label": "PC (next fetch address) → memory"},
   {"id": "P_PCold", "port": "PC_OLD", "x": 60, "y": 580, "face": "r", "label": "PC_OLD (= PCF) → MMIO"},
   {"id": "fpc", "inst": "DataPath_inst:pc", "logic": {"in": ["pcf", "stallf", "rst", "pc_next_f"], "out": "pc", "expr": "PC <= PCF when StallF = '0' or rst = '1' else PC_Next_F;"}, "shape": "logic", "group": "DataPath", "label": "fetch addr", "short": {"pc_next_f": "PCNext", "pcf": "PCF", "stallf": "en", "pc": "PC"}, "desc": "Address presented to the synchronous instruction memory: the value PCF will have after the next edge, so the registered memory output is the word at PCF during F. PCNext normally; PCF while F is stalled (<code>en = 0</code>, PC holds) and during reset (so the reset-vector word is ready when reset drops).", "x": 230, "y": 600, "w": 140, "h": 80, "pins": {"l": ["pc@40"], "r": ["pcf@20"], "b": ["pc_next_f@20", "stallf@70", "rst@120"]}},
-  {"id": "P_irq", "port": "irq", "x": 60, "y": 1720, "face": "r", "label": "irq"},
+  {"id": "P_irq", "port": "irq", "x": 60, "y": 1700, "face": "r", "label": "irq"},
+  {"id": "P_mtip", "port": "mtip_ALARM", "x": 60, "y": 1745, "face": "r", "label": "mtip_ALARM (CLINT)"},
+  {"id": "P_msip", "port": "msip_IRQ_SOFT", "x": 60, "y": 1790, "face": "r", "label": "msip_IRQ_SOFT (CLINT)"},
   {"id": "P_clk", "port": "clk", "x": 110, "y": 2350, "face": "t", "label": "clk"},
   {"id": "P_rst", "port": "rst", "x": 180, "y": 2350, "face": "t", "label": "rst"},
   {"id": "P_Illegal", "port": "Illegal", "x": 1270, "y": 60, "face": "b", "label": "Illegal"},
@@ -335,8 +347,8 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
   {"id": "pctarget", "inst": "DataPath_inst/PCTarget_inst", "entity": "PCTarget", "shape": "adder", "group": "DataPath", "label": "+", "x": 2170, "y": 1190, "w": 80, "h": 120, "pins": {"l": ["PC@40"], "b": ["offset@40"], "r": ["PCOFFSET@60"]}},
   {"id": "zerogen", "inst": "DataPath_inst/ZeroGen_inst", "entity": "ZeroGen", "shape": "rect", "group": "DataPath", "label": "ZeroGen", "small": true, "x": 2300, "y": 1220, "w": 90, "h": 60, "pins": {"l": ["INP@30"], "r": ["OUTP@30"]}},
   {"id": "pcsrc", "inst": "controlblock_inst:pcsrc", "logic": {"in": ["trap_ins", "mrete", "branche", "zero", "instre", "jumpe"], "out": "pcsrc", "w": 2, "expr": "PCsrc <= \"10\" when TRAP_INS = '1' else \"11\" when MRETE = '1' else \"01\" when (branche = '1' and (zero xor instre(12) xor instrE(14)) = '1') or (JumpE = '1') else \"00\";"}, "shape": "logic", "group": "controlblock", "label": "PCSrc logic", "ty": 22, "short": {"instre": "instrE", "branche": "BranchE", "jumpe": "JumpE", "mrete": "MRETE", "trap_ins": "TRAP", "zero": "Zero", "pcsrc": "PCSrcE"}, "desc": "Next-PC select, decided in <b>E</b> from the ID/EX copies of Branch / Jump / MRET and the ALU's Zero, in priority order: interrupt → mtvec, mret → mepc, taken branch or jump → target, else PC + 4. A branch is taken when <code>Zero ⊕ funct3[0] ⊕ funct3[2]</code> = 1. PCSrcE = 01 / 11 makes the hazard unit flush the two younger instructions (D and E).", "x": 2300, "y": 100, "w": 180, "h": 145, "pins": {"l": ["instre@40", "branche@70", "jumpe@100", "mrete@130"], "b": ["zero@50", "trap_ins@110"], "r": ["pcsrc@70"]}},
-  {"id": "csr", "inst": "DataPath_inst/CSRblock_inst", "entity": "CSRblock", "shape": "rect", "group": "DataPath", "label": "CSRblock", "sub": "mstatus · mie · mtvec · mepc · mcause · mip", "short": {"mepc_ret_addr_in": "", "mtvec_handler_addr": "mtvec", "mepc_ret_addr_out": "mepc", "w_DATA": "", "CSR_RES": "", "CSRwrite": "", "CSROp": "", "MRET": "", "TRAP": "", "MIE": "", "MEIE": "", "clk": "", "rst": ""}, "x": 1960, "y": 1580, "w": 540, "h": 200, "pins": {"l": ["CSRnum@40", "irq@140"], "t": ["w_DATA@20", "mepc_ret_addr_in@40", "CSRwrite@460", "CSROp@480", "MRET@500", "TRAP@525"], "b": ["clk@20", "rst@45", "mtvec_handler_addr@150", "mepc_ret_addr_out@190"], "r": ["CSR_RES@40", "MIE@70", "MEIE@100"]}},
-  {"id": "trapand", "inst": "controlblock_inst:trap_ins", "logic": {"in": ["meie", "mie", "irq", "valide"], "out": "trap_ins", "expr": "TRAP_INS <= MEIE and MIE and irq and ValidE;"}, "shape": "gate", "group": "controlblock", "label": "&", "desc": "Interrupt taken when <code>irq</code>, <code>mstatus.MIE</code>, <code>mie.MEIE</code> are 1 and E holds a real instruction (<code>ValidE</code>, not a bubble). The instruction in E is the one interrupted: its PC goes to mepc, it and the two younger ones are flushed, the older ones in M and W complete. Level-sensitive: fires again until the source drops irq or MIE is cleared (the trap clears MIE).", "x": 2580, "y": 1620, "w": 70, "h": 140, "pins": {"l": ["mie@30", "meie@60", "irq@90", "valide@115"], "r": ["trap_ins@70"]}},
+  {"id": "csr", "inst": "DataPath_inst/CSRblock_inst", "entity": "CSRblock", "shape": "rect", "group": "DataPath", "label": "CSRblock", "sub": "mstatus · mie · mtvec · mepc · mcause · mip", "short": {"mepc_ret_addr_in": "", "mtvec_handler_addr": "mtvec", "mepc_ret_addr_out": "mepc", "w_DATA": "", "CSR_RES": "", "CSRwrite": "", "CSROp": "", "MRET": "", "TRAP": "", "Fin_Irq": "", "clk": "", "rst": ""}, "x": 1960, "y": 1580, "w": 540, "h": 200, "pins": {"l": ["CSRnum@40", "irq_ext@140", "mtip_ALARM@165", "msip_IRQ_SOFT@190"], "t": ["w_DATA@20", "mepc_ret_addr_in@40", "CSRwrite@460", "CSROp@480", "MRET@500", "TRAP@525"], "b": ["clk@20", "rst@45", "mtvec_handler_addr@150", "mepc_ret_addr_out@190"], "r": ["CSR_RES@40", "Fin_Irq@90"]}},
+  {"id": "trapand", "inst": "controlblock_inst:trap_ins", "logic": {"in": ["irq_from_csr", "valide"], "out": "trap_ins", "expr": "TRAP_INS <= irq_From_Csr and ValidE;"}, "shape": "gate", "group": "controlblock", "label": "&", "desc": "Interrupt taken when CSRblock's <code>Fin_Irq</code> is 1 (some source pending and enabled: mstatus.MIE and irq·MEIE / mtip·MTIE / msip·MSIE) and E holds a real instruction (<code>ValidE</code>, not a bubble). The instruction in E is the one interrupted: its PC goes to mepc, it and the two younger ones are flushed, the older ones in M and W complete. Level-sensitive: fires again until the source is cleared or MIE is cleared (the trap clears MIE).", "x": 2580, "y": 1620, "w": 70, "h": 140, "pins": {"l": ["irq_from_csr@50", "valide@115"], "r": ["trap_ins@70"]}},
   {"id": "valid", "inst": "DataPath_inst:valide", "logic": {"in": ["instre", "zeros"], "out": "valide", "expr": "ValidE <= '1' when instrE /= zeros else '0';"}, "shape": "logic", "group": "DataPath", "label": "ValidE", "short": {"instre": "instrE", "valide": "", "zeros": "≠ 0"}, "desc": "1 when the instruction in E is not a bubble (a flushed register holds 0x0000_0000). Only a real instruction can take the interrupt, so mepc always points at an instruction that will be re-executed.", "x": 2200, "y": 1840, "w": 120, "h": 60, "pins": {"l": ["instre@30"], "r": ["valide@30"], "b": ["zeros@60"]}},
   {"id": "mctl", "entity": "flopenrc", "shape": "bar", "group": "controlblock", "label": "", "title": "EX/MEM (controlblock part)", "x": 2860, "y": 230, "w": 36, "h": 60, "pins": {"l": ["MemWrite_d@30"], "r": ["MemWrite_q@30"], "t": ["clk@10", "rst@26"], "b": ["clr@10", "en@26"]}, "lanes": [["MemWrite", "controlblock_inst/flopenrc_inst_MemWriteM", 1]]},
   {"id": "mdat", "entity": "flopenrc", "shape": "bar", "group": "DataPath", "label": "EX/MEM", "title": "EX/MEM", "x": 2860, "y": 500, "w": 36, "h": 960, "pins": {"l": ["RegWrite_d@30", "ResultSrc_d@60", "ALUResult_d@490", "RD2_d@665", "CSR_RES_d@790", "PCPlus4_d@840", "instr_d@900"], "r": ["RegWrite_q@30", "ResultSrc_q@60", "ALUResult_q@490", "RD2_q@665", "CSR_RES_q@790", "PCPlus4_q@840", "instr_q@900"], "t": ["clk@10", "rst@26"], "b": ["clr@10", "en@26"]}, "lanes": [["RegWrite", "DataPath_inst/flopenrc_inst_REGM", 1], ["ResultSrc", "DataPath_inst/flopenrc_inst_ResultSRCM", 2], ["ALUResult", "DataPath_inst/flopenrc_inst_ALuM", 32], ["RD2", "DataPath_inst/flopenrc_inst", 32], ["CSR_RES", "DataPath_inst/flopenrc_inst_CSRRESM", 32], ["PCPlus4", "DataPath_inst/flopenrc_inst_PC4M", 32], ["instr", "DataPath_inst/flopenrc_inst_INSTRM", 32]]},
@@ -422,9 +434,10 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
   {"id": "instrE", "label": "instrE", "paths": [["edat.instr_q", "mdat.instr_d"], ["@1730,1400", "#[19:15]", "hz.Rs1E"], ["@1730,1620", "#[31:20]", "csr.CSRnum"], ["@1730,1870", "valid.instre"], ["@1730,1990", "x:1750", "#[24:20]", "hz.Rs2E"], ["@1730,1970", "x:1770", "#[11:7]", "hz.RDE"]]},
   {"id": "ValidE", "kind": "ctrl", "sig": "ValidE", "label": "ValidE", "paths": [["valid.valide", "x:2545", "y:1735", "trapand.valide"]]},
   {"id": "CSR_RES", "label": "CSR old value", "paths": [["csr.CSR_RES", "x:2515", "y:1290", "mdat.CSR_RES_d"]]},
-  {"id": "MIE", "kind": "ctrl", "sig": "MIE", "label": "MIE", "paths": [["csr.MIE", "trapand.mie"]]},
-  {"id": "MEIE", "kind": "ctrl", "sig": "MEIE", "label": "MEIE", "paths": [["csr.MEIE", "trapand.meie"]]},
-  {"id": "irq", "kind": "ctrl", "sig": "irq", "label": "irq", "paths": [["P_irq.p", "csr.irq"], ["@1940,1720", "y:1810", "x:2560", "y:1710", "trapand.irq"]]},
+  {"id": "Fin_Irq", "kind": "ctrl", "sig": "Fin_Irq", "label": "Fin_Irq", "paths": [["csr.Fin_Irq", "trapand.irq_from_csr"]]},
+  {"id": "irq", "kind": "ctrl", "sig": "irq", "label": "irq", "paths": [["P_irq.p", "x:1930", "y:1720", "csr.irq_ext"]]},
+  {"id": "mtip_ALARM", "kind": "ctrl", "sig": "mtip_ALARM", "label": "mtip_ALARM", "paths": [["P_mtip.p", "csr.mtip_ALARM"]]},
+  {"id": "msip_IRQ_SOFT", "kind": "ctrl", "sig": "msip_IRQ_SOFT", "label": "msip_IRQ_SOFT", "paths": [["P_msip.p", "x:1930", "y:1770", "csr.msip_IRQ_SOFT"]]},
   {"id": "TRAP", "kind": "ctrl", "sig": "TRAP", "label": "TRAP", "paths": [["trapand.trap_ins", "x:2680", "y:270", "x:2410", "pcsrc.trap_ins"], ["@2680,1540", "x:2485", "csr.TRAP"], ["@2680,1690", "hz.TRAP"]]},
   {"id": "RegWriteM", "kind": "ctrl", "sig": "RegWriteMW", "label": "RegWriteM", "paths": [["mdat.RegWrite_q", "wbar.RegWrite_d"], ["@2940,530", "hz.RegWriteM"]]},
   {"id": "ResultSrcM", "kind": "ctrl", "sig": "Result_Src", "label": "ResultSrcM", "paths": [["mdat.ResultSrc_q", "wbar.ResultSrc_d"], ["@2960,560", "hz.Result_SrcM"]]},
@@ -494,10 +507,10 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
    {"view":"core","asm":"csrrs x6, mstatus, x7","ctx":{"lu":true},"text":"<code>csrrs</code>: new value = old | rs1 (<code>CSRop = 10</code>), rd gets the old value. The CSR result is not forwarded from M (only ALU results are), so an instruction right after it that reads x6 is stalled one cycle, like after a load."},
    {"view":"core","asm":"csrrs x6, mcause, x0","text":"<code>csrr</code> (= csrrs with rs1 = x0): ControlUnit sees rs1 = 0 and keeps <code>CSRwrite = 0</code>; read only."}]},
  {"id":"irq","title":"Interrupt trap","sub":"irq · MIE · MEIE · ValidE","beats":[
-   {"view":"core","asm":"addi x5, x5, 1","ctx":{"irq":true,"mie":false,"meie":true},"text":"irq = 1 but <code>mstatus.MIE = 0</code>: the AND gate keeps TRAP = 0, the instruction runs normally."},
+   {"view":"core","asm":"addi x5, x5, 1","ctx":{"irq":true,"mie":false,"meie":true},"text":"irq = 1 but <code>mstatus.MIE = 0</code>: CSRblock keeps <code>Fin_Irq</code> = 0, so TRAP = 0 and the instruction runs normally. (The CLINT timer / software interrupts are masked the same way, by MTIE / MSIE.)"},
    {"view":"core","asm":"addi x5, x5, 1","ctx":{"irq":true,"mie":true,"meie":true},"text":"All enabled and E holds a real instruction (<code>ValidE</code>) → <b>TRAP</b>. The instruction in E is the interrupted one: CSRblock saves PCE in mepc, mcause = <code>0x8000_000B</code>, MIE ← 0, and <code>PCSrcE = 10</code> sends the PC to mtvec."},
    {"view":"core","asm":"addi x5, x5, 1","ctx":{"irq":true,"mie":true,"meie":true},"text":"TRAP flushes D, E and M: the interrupted instruction never reaches M (no register write, no store) and the two younger ones disappear. The two older ones in M and W complete. So the trap is precise: everything before mepc is done, nothing from mepc on."},
-   {"view":"cpu","asm":"addi x5, x5, 1","ctx":{"irq":true,"mie":true,"meie":true},"text":"At the top level an interrupt is just the <code>irq</code> pin; nothing else changes. There is no way to acknowledge it from software yet, so the source must drop irq before mret."}]},
+   {"view":"cpu","asm":"addi x5, x5, 1","ctx":{"irq":true,"mie":true,"meie":true},"text":"At the top level the external interrupt is the <code>irq</code> pin; the timer and software interrupts come from the CLINT (<code>mtip_ALARM</code>, <code>msip_IRQ_SOFT</code>). The handler clears those by writing mtimecmp / msip; irq has no software acknowledge, so its source must drop it before mret."}]},
  {"id":"mret","title":"mret","sub":"back to mepc","beats":[
    {"view":"core","asm":"mret","text":"<code>MRETE = 1</code> in E → <code>PCSrcE = 11</code>, PC ← mepc (the interrupted instruction runs again), FlushD / FlushE. CSRblock: MIE ← MPIE, MPIE ← 1."}]},
  {"id":"ill","title":"Illegal instruction","sub":"ecall, fence, csrrwi …","beats":[
@@ -669,7 +682,9 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
     var f = fields(w), c = controlUnit(f.op, f.f3, f.f7, f.rs1), s = {};
     for (var k in c) s[k] = c[k];
     s.irq = ctx.irq ? 1 : 0; s.MIE = ctx.mie ? 1 : 0; s.MEIE = ctx.meie ? 1 : 0; s.ValidE = 1;
-    s.TRAP = s.irq & s.MIE & s.MEIE & s.ValidE;
+    s.mtip_ALARM = 0; s.msip_IRQ_SOFT = 0;   // the page only models the external source
+    s.Fin_Irq = s.MIE & ((s.MEIE & s.irq) | s.mtip_ALARM | s.msip_IRQ_SOFT);
+    s.TRAP = s.Fin_Irq & s.ValidE;
     // a trap in E flushes this instruction before M (FlushM): no register write, no store
     s.RegWriteMW = c.RegWrite & (1 - s.TRAP);
     s.MemWriteM = c.Mem_Write & (1 - s.TRAP);
@@ -707,7 +722,7 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
     return s;
   }
   var WIDTH = {RegWrite:1, ASrc:2, BSrc:1, Illegal:1, Branch:1, ImmSrc:3, Mem_Write:1, Result_Src:2, alu_control:4, CSRwrite:1, CSRop:2, MRET:1,
-               JalrReg:1, Jump:1, RegWriteMW:1, MemWriteM:1, MemWrite:1, irq:1, MIE:1, MEIE:1, ValidE:1, TRAP:1, Zero:1, PCsrc:2, WE:4,
+               JalrReg:1, Jump:1, RegWriteMW:1, MemWriteM:1, MemWrite:1, irq:1, MIE:1, MEIE:1, mtip_ALARM:1, msip_IRQ_SOFT:1, Fin_Irq:1, We3_4:4, ValidE:1, TRAP:1, Zero:1, PCsrc:2, WE:4,
                intersel:2, RDsel:3, WE3M_1:4, ForwardAE:2, ForwardBE:2, StallF:1, StallD:1, enF:1, enD:1, FlushD:1, FlushE:1, FlushM:1};
 
   var api = {controlUnit: controlUnit, assemble: assemble, disasm: disasm, fields: fields, evaluate: evaluate, WIDTH: WIDTH};
@@ -1027,7 +1042,7 @@ function sinks(vid, s) {
     if (s.TRAP) out.push('csr.TRAP', 'csr.mepc_ret_addr_in');
     if (s.MRET && !s.TRAP) out.push('csr.MRET');
     if (s.Illegal) out.push('P_Illegal.p');
-    if (s.irq) out.push('csr.irq');
+    if (s.irq) out.push('csr.irq_ext');
     if (s.StallF) out.push('pc.en', 'dbar.en');
     if (s.FlushD) out.push('dbar.clr');
     if (s.FlushE) out.push('edat.clr', 'ectl.clr');

@@ -4,30 +4,28 @@ use ieee.numeric_std.all;
 
 entity controlblock is
     port(
-        clk         : in  std_logic;
-        rst         : in  std_logic;
-        instrD      : in  std_logic_vector(31 downto 0);
-        zero        : in  STD_LOGIC;
-        Illegal     : out std_logic;
-        RegWrite    : out std_logic;
-        ASrc        : out std_logic_vector(1 downto 0);
-        BSrc        : out std_logic;
-        ImmSrc      : out std_logic_vector(2 downto 0);
-        alu_control : out std_logic_vector(3 downto 0);
-        PCsrc       : out STD_LOGIC_VECTOR(1 downto 0);
-        Result_Src  : out std_logic_vector(1 downto 0);
-        Mem_Write   : out std_logic;
-        irq         : in  STD_LOGIC;
-        MIE         : in  std_logic;
-        MEIE        : in  std_logic;
-        TRAP        : out STD_LOGIC;
-        CSRop       : out STD_LOGIC_VECTOR(1 downto 0);
-        CSWrite     : out STD_LOGIC;
-        MRET        : out STD_LOGIC;
-        JalrReg     : out std_logic;
-        FlushE      : in  std_logic;
-        ValidE      : in  STD_LOGIC;
-        FlushM      : in  std_logic
+        clk          : in  std_logic;
+        rst          : in  std_logic;
+        instrD       : in  std_logic_vector(31 downto 0);
+        zero         : in  STD_LOGIC;
+        Illegal      : out std_logic;
+        RegWrite     : out std_logic;
+        ASrc         : out std_logic_vector(1 downto 0);
+        BSrc         : out std_logic;
+        ImmSrc       : out std_logic_vector(2 downto 0);
+        alu_control  : out std_logic_vector(3 downto 0);
+        PCsrc        : out STD_LOGIC_VECTOR(1 downto 0);
+        Result_Src   : out std_logic_vector(1 downto 0);
+        Mem_Write    : out std_logic;
+        irq_From_Csr : in  STD_LOGIC;
+        TRAP         : out STD_LOGIC;
+        CSRop        : out STD_LOGIC_VECTOR(1 downto 0);
+        CSWrite      : out STD_LOGIC;
+        MRET         : out STD_LOGIC;
+        JalrReg      : out std_logic;
+        FlushE       : in  std_logic;
+        ValidE       : in  STD_LOGIC;
+        FlushM       : in  std_logic
     );
 end entity controlblock;
 
@@ -97,7 +95,7 @@ begin
 
     RegWrite  <= RegWrite_I;
     Mem_Write <= MemWrite_M;
-    TRAP_INS  <= MEIE and MIE and irq and ValidE;
+    TRAP_INS  <= irq_From_Csr and ValidE;
     TRAP      <= TRAP_INS;
 
     flopenrc_inst_zero : entity work.flopenrc

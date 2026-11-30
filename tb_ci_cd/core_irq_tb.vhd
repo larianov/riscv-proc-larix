@@ -2,10 +2,16 @@
 -- core_irq_tb : interrupt testbench for the pipelined core (black-box: PC, WE, rez, WD)
 --
 -- Spec: README "CSRs and interrupts", made precise for a pipeline (precise interrupts):
---   F1 a trap is only taken when irq = 1 and mstatus.MIE = 1 and mie.MEIE = 1 (level-sensitive)
+-- The core has three interrupt inputs: irq (external, mie.MEIE bit 11, mcause 0x8000_000B),
+-- mtip_ALARM (timer, mie.MTIE bit 7, mcause 0x8000_0007) and msip_IRQ_SOFT (software,
+-- mie.MSIE bit 3, mcause 0x8000_0003). G_SRC picks the source under test (0 external,
+-- 1 timer, 2 software): the program enables only that one, and "irq" below means that
+-- input. The two other inputs get random noise every cycle; their enable bit is 0, so they
+-- must never cause a trap (any extra trap shows up as an unexplained handler store).
+--   F1 a trap is only taken when irq = 1 and mstatus.MIE = 1 and its mie bit = 1 (level-sensitive)
 --   F2 a trap happens between two instructions: everything before mepc has completed (all
 --      its stores done), the instruction at mepc and everything after it is cancelled (no
---      register write, no store); mepc <- that PC, mcause <- 0x8000_000B, MPIE <- MIE,
+--      register write, no store); mepc <- that PC, mcause <- the source's code, MPIE <- MIE,
 --      MIE <- 0, PC <- mtvec
 --   F3 the trap wins over jumps (jal in the loop): mepc may be the jal itself
 --   F4 while MIE = 0 (setup, handler) irq is ignored: no re-entry while irq is held
@@ -20,7 +26,7 @@
 -- PC_OLD is the fetch-stage PC; "PC" in the checks below is PC_OLD (fetch stage).
 --
 -- Program (ROM at 0x1000, fed by the testbench):
---   setup   mtvec = 0x1100, mie.MEIE = 1, mstatus.MIE = 1
+--   setup   mtvec = 0x1100, mie = the G_SRC bit only, mstatus.MIE = 1
 --   loop    0x101C addi x4,x4,1 ; 0x1020 sw x4,0x200(x0) ; 0x1024 jal x0,-8
 --   handler 0x1100 addi x5,x5,1 ; read mcause, mepc, mstatus ; store x5/mcause/mepc/mstatus
 --           to 0x300/0x304/0x308/0x30C ; mret
@@ -30,7 +36,8 @@
 -- and the mepc the handler stored (third handler store) says at which boundary. The model then
 -- traps exactly there, so a trap at a wrong / non-existent boundary, a lost or extra store, a
 -- half-executed instruction or wrong CSR values all show up as a store mismatch.
--- irq is random with bursts (setup, loop, handler, around mret).
+-- irq is random with bursts (setup, loop, handler, around mret). run.sh runs every G_SRC.
+-- RUN_VARIANTS: -gG_SRC=0 -gG_SRC=1 -gG_SRC=2
 -- Coverage: trap at each loop instruction, irq held in the handler, re-entry right after mret,
 -- irq during setup, long bursts (liveness).
 -- E1 wrong store prediction must be caught.
@@ -43,6 +50,7 @@ use work.tb_pkg.all;
 entity core_irq_tb is
     generic(
         G_SEED     : positive := 1;
+        G_SRC      : natural range 0 to 2 := 0;     -- 0 external (irq), 1 timer (mtip), 2 software (msip)
         G_N_CYCLES : natural  := 6000;
         G_INJECT   : boolean  := true
     );
@@ -55,12 +63,18 @@ architecture sim of core_irq_tb is
     constant C_MAX_LAT : positive := 12;     -- F6: cycles of held irq in the loop before a trap is due
 
     type rom_t is array (natural range <>) of word_t;
+    type src_words_t is array (0 to 2) of word_t;
+    -- 0x100C addi x2, x0, <mie bit of the source>
+    constant C_EN_INSTR : src_words_t := (x"80000113",    -- -2048 = 0xFFFFF800: bit 11 MEIE
+                                          x"08000113",    --  0x80: bit 7 MTIE
+                                          x"00800113");   --  0x08: bit 3 MSIE
+    constant C_CAUSE    : src_words_t := (x"8000000B", x"80000007", x"80000003");
     constant MAIN : rom_t(0 to 9) := (
         x"000010B7",   -- 0x1000 lui   x1, 0x1
         x"10008093",   -- 0x1004 addi  x1, x1, 0x100      x1 = 0x1100
         x"30509073",   -- 0x1008 csrrw x0, mtvec, x1
-        x"80000113",   -- 0x100C addi  x2, x0, -2048      x2 = 0xFFFFF800 (bit 11)
-        x"30412073",   -- 0x1010 csrrs x0, mie, x2        MEIE = 1
+        C_EN_INSTR(G_SRC), -- 0x100C addi x2, x0, <mie bit of G_SRC>
+        x"30412073",   -- 0x1010 csrrs x0, mie, x2        MEIE / MTIE / MSIE = 1
         x"00800193",   -- 0x1014 addi  x3, x0, 8
         x"3001A073",   -- 0x1018 csrrs x0, mstatus, x3    MIE = 1
         x"00120213",   -- 0x101C addi  x4, x4, 1
@@ -82,13 +96,15 @@ architecture sim of core_irq_tb is
     signal run     : boolean := true;
     signal done    : boolean := false;
     signal rst     : std_logic := '1';
-    signal irq     : std_logic := '0';
+    signal irq     : std_logic := '0';    -- level of the source under test
+    signal irq_ext, mtip, msip : std_logic := '0';
     signal instr   : word_t := x"00000013";
     signal PC      : word_t;              -- PC_OLD of the core: fetch-stage PC
     signal fetch_a : word_t;              -- PC of the core: address presented to the ROM
     signal Illegal : std_logic;
     signal rez, WD : word_t;
     signal WE      : std_logic_vector(3 downto 0);
+    signal noise   : std_logic_vector(0 to 2) := "000";
 
     shared variable rnd : tb_rand_t;
 begin
@@ -112,8 +128,13 @@ begin
     end process fetch;
 
     dut : entity work.core
-        port map(rst => rst, clk => clk, irq => irq, instr => instr, PC => fetch_a, PC_OLD => PC, Illegal => Illegal,
+        port map(rst => rst, clk => clk, irq => irq_ext, mtip_ALARM => mtip, msip_IRQ_SOFT => msip, instr => instr, PC => fetch_a, PC_OLD => PC, Illegal => Illegal,
                  rez => rez, OUT_OF_MEMORY_DATA => x"00000000", WD => WD, WE => WE);
+
+    -- the source under test gets irq, the two disabled ones get noise (driven by check)
+    irq_ext <= irq when G_SRC = 0 else noise(0);
+    mtip    <= irq when G_SRC = 1 else noise(1);
+    msip    <= irq when G_SRC = 2 else noise(2);
 
     check : process
         -- observed stores (filled every cycle), consumed in order by the model
@@ -198,7 +219,7 @@ begin
                         when 16#101C# => x4 := x4 + 1;
                         when 16#1020# => use_store(16#200#, x4);
                         when 16#1100# => x5 := x5 + 1;
-                        when 16#1104# => x6 := x"8000000B";
+                        when 16#1104# => x6 := unsigned(C_CAUSE(G_SRC));
                         when 16#1108# => x7 := to_unsigned(mepc, 32);
                         when 16#110C# => x8 := (others => '0'); x8(3) := mie_b; x8(7) := mpie_b;
                         when 16#1110# => use_store(16#300#, x5);
@@ -228,6 +249,7 @@ begin
         procedure cycle(i : std_logic) is
         begin
             irq <= i;                          -- right after a falling edge, sampled at the next rising one
+            noise <= rnd.slv(3);               -- disabled sources: must be ignored
             wait until rising_edge(clk);
             irq_at_edge := i;
             wait until falling_edge(clk);
@@ -260,14 +282,15 @@ begin
         variable level : std_logic := '0';
     begin
         rnd.seed(G_SEED);
-        tb_info("core_irq_tb seed=" & integer'image(G_SEED));
+        tb_info("core_irq_tb seed=" & integer'image(G_SEED) & " source=" & integer'image(G_SRC) &
+                " (0 external, 1 timer, 2 software)");
         wait until falling_edge(clk);
         wait until falling_edge(clk);
         tb_check_equal(PC, x"00001000", "reset vector");
         tb_check_equal(fetch_a, x"00001000", "fetch address during reset = reset vector");
         rst <= '0';
 
-        tb_info("T1: irq held during setup (MIE/MEIE still 0)");
+        tb_info("T1: irq held during setup (MIE / mie bit still 0)");
         for k in 1 to 8 loop
             cycle('1');
         end loop;
