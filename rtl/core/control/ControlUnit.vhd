@@ -14,7 +14,7 @@ entity ControlUnit is
         Branch      : out STD_LOGIC;
         ImmSrc      : out std_logic_vector(2 downto 0);
         Mem_Write   : out STD_LOGIC;
-        Result_Src  : out std_logic_vector(1 downto 0) := "01";
+        Result_Src  : out std_logic_vector(1 downto 0);
         alu_control : out std_logic_vector(3 downto 0);
         rs1         : in  STD_LOGIC_VECTOR(4 downto 0);
         CSRwrite    : out std_logic;
@@ -154,15 +154,15 @@ begin
         elsif opcode = "1100011" then   -- B
             if funct3 = "000" or funct3 = "001" then -- BEQ / BNE 
                 Branch      <= '1';
-                ImmSrc      <= "010";   -- B-imm
+                ImmSrc      <= "010";
                 alu_control <= "1000";
             elsif funct3 = "100" or funct3 = "101" then -- BLT / BGE (SLT)
                 Branch      <= '1';
-                ImmSrc      <= "010";   -- B-imm
+                ImmSrc      <= "010";   
                 alu_control <= "0010";
             elsif funct3 = "110" or funct3 = "111" then -- BLTU / BGEU (SLTU)
                 Branch      <= '1';
-                ImmSrc      <= "010";   -- B-imm
+                ImmSrc      <= "010";   
                 alu_control <= "0011";
             else
                 Illegal <= '1';
@@ -172,30 +172,30 @@ begin
                 Mem_Write   <= '1';
                 alu_control <= "0000";
                 BSrc        <= '1';
-                ImmSrc      <= "001";   -- S-imm
+                ImmSrc      <= "001";   
             else
                 Illegal <= '1';
             end if;
         elsif opcode = "0000011" then   -- loads
             if funct3 = "000" or funct3 = "001" or funct3 = "100" or funct3 = "101" or funct3 = "010" then -- LB / LH / LBU / LHU / LW
                 RegWrite    <= '1';
-                ImmSrc      <= "000";   -- I-imm
+                ImmSrc      <= "000";   
                 BSrc        <= '1';
                 alu_control <= "0000";
-                Result_Src  <= "01";    -- rd
+                Result_Src  <= "01";    
             else
                 Illegal <= '1';
             end if;
         elsif opcode = "1101111" then   -- JAL
             Jump       <= '1';
-            Result_Src <= "10";         -- rd = PC+4
+            Result_Src <= "10";         
             RegWrite   <= '1';
-            ImmSrc     <= "011";        -- J-imm
+            ImmSrc     <= "011";
         elsif opcode = "1100111" then   -- JALR
             if funct3 = "000" then
                 JalrReg    <= '1';
                 Jump       <= '1';
-                Result_Src <= "10";     -- rd = PC+4
+                Result_Src <= "10";
                 RegWrite   <= '1';
             else
                 Illegal <= '1';
@@ -205,9 +205,9 @@ begin
             ImmSrc   <= "100";          -- U-imm
             RegWrite <= '1';
             if opcode = "0110111" then
-                ASrc <= "10";           -- LUI: A = 0
+                ASrc <= "10";           -- LUI
             else
-                ASrc <= "01";           -- AUIPC: A = PC
+                ASrc <= "01";           -- AUIPC
             end if;
         elsif opcode = "1110011" then   -- SYSTEM (CSR, MRET)
             if funct3 = "000" and funct7 = "0011000" then -- MRET
