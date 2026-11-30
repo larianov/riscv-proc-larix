@@ -37,15 +37,15 @@
 # -------------------------------------------------------------------------- #
 
 
-set_global_assignment -name FAMILY "Cyclone V"
-set_global_assignment -name DEVICE 5CSEBA6U23I7
+set_global_assignment -name FAMILY "MAX 10"
+set_global_assignment -name DEVICE 10M50DAF484C7G
 set_global_assignment -name TOP_LEVEL_ENTITY cpu
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION 25.1STD.0
 set_global_assignment -name PROJECT_CREATION_TIME_DATE "23:14:04  NOVEMBER 14, 2026"
 set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"
 set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
-set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
-set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
 set_global_assignment -name ERROR_CHECK_FREQUENCY_DIVISOR 256
 set_global_assignment -name EDA_SIMULATION_TOOL "Questa Altera FPGA (Verilog)"
 set_global_assignment -name EDA_TIME_SCALE "1 ps" -section_id eda_simulation
@@ -59,29 +59,43 @@ set_global_assignment -name POWER_BOARD_THERMAL_MODEL "NONE (CONSERVATIVE)"
 set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
 set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
 set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
-set_global_assignment -name VHDL_FILE ../rtl/ZeroGen.vhd
-set_global_assignment -name VHDL_FILE ../rtl/WriteBlock.vhd
+set_global_assignment -name ENABLE_OCT_DONE OFF
+set_global_assignment -name EXTERNAL_FLASH_FALLBACK_ADDRESS 00000000
+set_global_assignment -name USE_CONFIGURATION_DEVICE OFF
+set_global_assignment -name INTERNAL_FLASH_UPDATE_MODE "SINGLE IMAGE WITH ERAM"
+set_global_assignment -name CRC_ERROR_OPEN_DRAIN OFF
+set_global_assignment -name OUTPUT_IO_TIMING_NEAR_END_VMEAS "HALF VCCIO" -rise
+set_global_assignment -name OUTPUT_IO_TIMING_NEAR_END_VMEAS "HALF VCCIO" -fall
+set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -rise
+set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -fall
+set_global_assignment -name SDC_FILE riscvproc.sdc
 set_global_assignment -name VHDL_FILE ../rtl/unifiedmem.vhd
-set_global_assignment -name VHDL_FILE ../rtl/SrcAMux.vhd
-set_global_assignment -name VHDL_FILE ../rtl/riscvregfile.vhd
-set_global_assignment -name VHDL_FILE ../rtl/result_mux.vhd
 set_global_assignment -name VHDL_FILE ../rtl/ReadDatamux.vhd
-set_global_assignment -name VHDL_FILE ../rtl/ReadBlock.vhd
-set_global_assignment -name VHDL_FILE ../rtl/PCTarget.vhd
-set_global_assignment -name VHDL_FILE ../rtl/PCPlus4.vhd
-set_global_assignment -name VHDL_FILE ../rtl/Pc_mux.vhd
-set_global_assignment -name VHDL_FILE ../rtl/pc.vhd
-set_global_assignment -name VHDL_FILE ../rtl/MuxJalr.vhd
+set_global_assignment -name VHDL_FILE ../rtl/RdselReg.vhd
 set_global_assignment -name VHDL_FILE ../rtl/MMIO.vhd
 set_global_assignment -name VHDL_FILE ../rtl/interselmux.vhd
-set_global_assignment -name VHDL_FILE ../rtl/ImmGen.vhd
-set_global_assignment -name VHDL_FILE ../rtl/DataPath.vhd
-set_global_assignment -name VHDL_FILE ../rtl/CSRblock.vhd
 set_global_assignment -name VHDL_FILE ../rtl/cpu.vhd
-set_global_assignment -name VHDL_FILE ../rtl/core.vhd
-set_global_assignment -name VHDL_FILE ../rtl/ControlUnit.vhd
-set_global_assignment -name VHDL_FILE ../rtl/controlblock.vhd
 set_global_assignment -name VHDL_FILE ../rtl/bootrom.vhd
-set_global_assignment -name VHDL_FILE ../rtl/alu_mux.vhd
-set_global_assignment -name VHDL_FILE ../rtl/alu.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/WriteBlock.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/ReadBlock.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/HazardController.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/flopenrc.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/core.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/ZeroGen.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/SrcAMux.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/riscvregfile.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/result_mux.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/PCTarget.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/PCPlus4.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/Pc_mux.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/pc.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/MuxJalr.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/MuxHazardForwarding.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/ImmGen.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/DataPath.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/CSRblock.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/alu_mux.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/datapath/alu.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/control/ControlUnit.vhd
+set_global_assignment -name VHDL_FILE ../rtl/core/control/controlblock.vhd
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top

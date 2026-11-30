@@ -4,11 +4,10 @@ use ieee.numeric_std.all;
 
 entity ZeroGen is
     port(
-        INP : in std_logic_vector(31 downto 0);
+        INP  : in  std_logic_vector(31 downto 0);
         OUTP : out std_logic_vector(31 downto 0)
     );
 end entity ZeroGen;
-
 
 architecture RTL of ZeroGen is
 begin

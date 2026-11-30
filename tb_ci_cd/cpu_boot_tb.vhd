@@ -1,5 +1,6 @@
 --------------------------------------------------------------------------------
--- cpu_boot_tb : whole-cpu testbench: boot ROM -> RAM program, memory map, reset mid-run
+-- cpu_boot_tb : whole-cpu testbench (pipelined core): boot ROM -> RAM program, memory map,
+--               reset mid-run
 --
 -- Spec: README "Boot and memory map", top-level ports, "Supported instructions".
 --   F1 reset: PC = 0x0000_1000; boot.hex runs lui x5,0x80000 ; jalr x0,0(x5) -> 0x8000_0000
@@ -8,8 +9,9 @@
 --      correctly (sw, then sb and sh into the same word); misaligned lh reads 0
 --   F4 a store to the ROM range is dropped: ROM unchanged, and the RAM word it aliases
 --      (address mod RAM size) is not clobbered
---   F5 RezOUT = ALU result of the current instruction; Illegal stays 0
---   F6 reset in the middle of a run restarts the boot sequence and the program
+--   F5 the program reaches the halt loop at 0x8000_0080 and stays there (no register writes)
+--   F6 reset in the middle of a run (in the halt loop and in the middle of the program)
+--      restarts the boot sequence and the program
 --
 -- hex.hex (RAM, 0x8000_0000):
 --   00 lui x6,0x1          x6  = 0x1000            12 sb  x9,0x105(x8)    lane 1 = 0x23
@@ -23,10 +25,14 @@
 --   20 lw  x13,0(x8)       x13 = 00001337 (RAM word 0 = alias of 0x1000, not clobbered)
 --   24 auipc x12,0         x12 = 0x8000_0024
 --   28 addi x14,x0,-1 ; 2C sw x14,0x104(x8)
--- Registers are checked black-box through the "add x0, xN, x0" dump on RezOUT. The PC is not
--- a cpu port, so it is read with a VHDL-2008 external name (white-box, read only).
--- Checking: a per-cycle trace (PC, RezOUT) written from the program above.
--- E1 wrong RezOUT prediction must be caught.
+-- Checking: the register writes the program must make, in program order (from the listing
+-- above, not from the RTL), compared with the register file write port. The cpu has no retire
+-- port, so the write port and the PC are read with VHDL-2008 external names (white-box, read
+-- only; PC = fetch-stage PC, the memories are synchronous). No timing is assumed (pipeline latency, stalls and flushes are free); a missing,
+-- extra, duplicated or wrong write fails, and so does a run that does not finish in time.
+-- Not checked: RezOUT (M-stage ALU result, no architectural meaning in a pipeline) and Illegal
+-- (decode-stage flag, also set for pipeline bubbles; see controlblock_tb).
+-- E1 wrong register write prediction must be caught.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -43,52 +49,29 @@ architecture sim of cpu_boot_tb is
     subtype word_t is std_logic_vector(31 downto 0);
     constant C_PERIOD : time := 10 ns;
     constant C_TCO    : time := 1 ns;
-    constant DONT     : word_t := (others => '-');
+    constant C_MAX_CYCLES : positive := 300;     -- 35 instructions: generous bound for a deadlock
 
-    type step_t is record
-        pc  : word_t;
-        rez : word_t;        -- DONT = not checked
+    type wr_t is record
+        rd  : natural;
+        val : word_t;
     end record;
-    type trace_t is array (natural range <>) of step_t;
-    constant TRACE : trace_t := (
-        (x"00001000", x"80000000"),   -- lui x5, 0x80000
-        (x"00001004", DONT),          -- jalr x0, 0(x5)
-        (x"80000000", x"00001000"),   -- lui x6
-        (x"80000004", x"00001000"),   -- lw x7, 0(x6): address
-        (x"80000008", x"80000000"),   -- lui x8
-        (x"8000000C", x"00000123"),   -- addi x9
-        (x"80000010", x"80000100"),   -- sw: address
-        (x"80000014", x"80000100"),   -- lw x10
-        (x"80000018", x"00001000"),   -- sw to ROM
-        (x"8000001C", x"00001000"),   -- lw x11
-        (x"80000020", x"80000000"),   -- lw x13
-        (x"80000024", x"80000024"),   -- auipc x12
-        (x"80000028", x"FFFFFFFF"),   -- addi x14, x0, -1
-        (x"8000002C", x"80000104"),   -- sw x14
-        (x"80000030", x"80000105"),   -- sb x9
-        (x"80000034", x"80000106"),   -- sh x9
-        (x"80000038", x"80000104"),   -- lw x15
-        (x"8000003C", x"80000105"),   -- lbu x16
-        (x"80000040", x"80000107"),   -- lh x17 (misaligned)
-        (x"80000044", x"80000104"),   -- lb x18
-        -- register dump: add x0, xN, x0 -> RezOUT = xN
-        (x"80000048", x"80000000"),   -- x5
-        (x"8000004C", x"00001000"),   -- x6
-        (x"80000050", x"800002B7"),   -- x7  ROM word 0 via the data port
-        (x"80000054", x"80000000"),   -- x8
-        (x"80000058", x"00000123"),   -- x9
-        (x"8000005C", x"00000123"),   -- x10 RAM store/load
-        (x"80000060", x"800002B7"),   -- x11 ROM unchanged after the store to ROM
-        (x"80000064", x"80000024"),   -- x12 auipc in RAM
-        (x"80000068", x"00001337"),   -- x13 RAM word 0 not clobbered by the ROM store
-        (x"8000006C", x"FFFFFFFF"),   -- x14
-        (x"80000070", x"012323FF"),   -- x15 sw + sb + sh merged
-        (x"80000074", x"00000023"),   -- x16 lbu
-        (x"80000078", x"00000000"),   -- x17 misaligned lh reads 0
-        (x"8000007C", x"FFFFFFFF"),   -- x18 lb sign-extends
-        (x"80000080", x"00000000"),   -- halt: beq x0, x0, 0 (x0 - x0)
-        (x"80000080", x"00000000"),
-        (x"80000080", x"00000000"));
+    type wr_array is array (natural range <>) of wr_t;
+    constant WRITES : wr_array := (
+        (5,  x"80000000"),   -- boot: lui x5, 0x80000         (jalr x0 writes nothing)
+        (6,  x"00001000"),   -- lui x6, 0x1
+        (7,  x"800002B7"),   -- lw x7, 0(x6): ROM word 0 through the data port
+        (8,  x"80000000"),   -- lui x8, 0x80000
+        (9,  x"00000123"),   -- addi x9, x0, 0x123
+        (10, x"00000123"),   -- lw x10 after sw: RAM store/load
+        (11, x"800002B7"),   -- lw x11: ROM unchanged after the store to ROM
+        (13, x"00001337"),   -- lw x13: RAM word 0 (alias of 0x1000) not clobbered
+        (12, x"80000024"),   -- auipc x12, 0 in RAM
+        (14, x"FFFFFFFF"),   -- addi x14, x0, -1
+        (15, x"012323FF"),   -- lw x15: sw + sb + sh merged
+        (16, x"00000023"),   -- lbu x16
+        (17, x"00000000"),   -- lh x17 misaligned: 0
+        (18, x"FFFFFFFF"));  -- lb x18 sign-extends
+        -- the "add x0, xN, x0" dump and the halt write nothing
 
     signal clk     : std_logic;
     signal run     : boolean := true;
@@ -104,39 +87,76 @@ begin
         port map(clk => clk, rst => rst, Illegal => Illegal, irq => '0', RezOUT => rez);
 
     stimulus : process
-        alias PC is <<signal .cpu_boot_tb.dut.PC_s : std_logic_vector(31 downto 0)>>;
+        -- fetch-stage PC (core PC_OLD); dut.PC_s is the address presented to the synchronous
+        -- memories, one word ahead
+        alias PC      is <<signal .cpu_boot_tb.dut.PC_FOR_MMIO : std_logic_vector(31 downto 0)>>;
+        alias PC_mem  is <<signal .cpu_boot_tb.dut.PC_s : std_logic_vector(31 downto 0)>>;
+        alias rf_we   is <<signal .cpu_boot_tb.dut.core_inst.DataPath_inst.riscvregfile_inst.write_en : std_logic>>;
+        alias rf_idx  is <<signal .cpu_boot_tb.dut.core_inst.DataPath_inst.riscvregfile_inst.write_idx : std_logic_vector(4 downto 0)>>;
+        alias rf_data is <<signal .cpu_boot_tb.dut.core_inst.DataPath_inst.riscvregfile_inst.write_In : std_logic_vector(31 downto 0)>>;
 
-        -- reset for 2 cycles, then run the trace; called right after a falling edge
-        procedure run_trace(pass : string; inject_at : integer := -1) is
+        -- reset for 2 cycles, then run; stop after n_stop writes (reset mid-program) or, for a
+        -- full run, after the halt loop has been reached and stayed quiet
+        procedure run_prog(pass : string; n_stop : natural := WRITES'length; inject_at : integer := -1) is
+            variable n   : natural := 0;
+            variable cyc : natural := 0;
             variable exp : word_t;
+            variable quiet : natural := 0;
         begin
             rst <= '1';
             wait until falling_edge(clk);
             wait until falling_edge(clk);
+            tb_check_equal(PC, x"00001000", pass & ": PC during reset");
+            tb_check_equal(PC_mem, x"00001000", pass & ": memory fetch address during reset");
             rst <= '0';
-            for k in TRACE'range loop
-                wait for C_TCO;
-                tb_check_equal(PC, TRACE(k).pc, pass & " step " & integer'image(k) & ": PC");
-                tb_check_equal(Illegal, '0', pass & " step " & integer'image(k) & ": Illegal");
-                exp := TRACE(k).rez;
-                if k = inject_at then exp := not exp; end if;
-                if exp /= DONT then
-                    tb_check_equal(rez, exp, pass & " step " & integer'image(k) & " (PC " & to_str(PC) & "): RezOUT");
+            loop
+                wait until falling_edge(clk);       -- the register file writes on this edge
+                cyc := cyc + 1;
+                if is_x(rf_we) then
+                    tb_error(pass & ": register file write enable is " & to_str(rf_we));
+                elsif rf_we = '1' and rf_idx /= "00000" then
+                    if n >= WRITES'length then
+                        tb_error(pass & ": unexpected write x" & integer'image(to_integer(unsigned(rf_idx))) &
+                                 " = " & to_str(rf_data) & " at PC " & to_str(PC));
+                    else
+                        exp := WRITES(n).val;
+                        if n = inject_at then exp := not exp; end if;
+                        tb_check_equal(to_integer(unsigned(rf_idx)), WRITES(n).rd, pass & ": write #" & integer'image(n) & ": rd");
+                        tb_check_equal(rf_data, exp, pass & ": write #" & integer'image(n) & " to x" & integer'image(WRITES(n).rd));
+                        n := n + 1;
+                    end if;
                 end if;
-                wait until falling_edge(clk);
+                exit when n_stop < WRITES'length and n = n_stop;
+                if n = WRITES'length then
+                    quiet := quiet + 1;
+                    exit when quiet = 30;
+                end if;
+                if cyc = C_MAX_CYCLES then
+                    tb_error(pass & ": only " & integer'image(n) & " of " & integer'image(WRITES'length) &
+                             " register writes after " & integer'image(cyc) & " cycles (PC " & to_str(PC) & ")");
+                    exit;
+                end if;
             end loop;
+            if n_stop = WRITES'length then
+                tb_check(unsigned(PC) >= x"80000080" and unsigned(PC) <= x"8000008C",
+                         pass & ": PC " & to_str(PC) & " is not in the halt loop at 0x8000_0080");
+                tb_info(pass & ": " & integer'image(n) & " writes checked, finished within " & integer'image(cyc - 30) & " cycles");
+            end if;
         end procedure;
     begin
         tb_info("cpu_boot_tb");
         wait until falling_edge(clk);
         tb_info("T1: reset, boot ROM -> RAM program -> halt");
-        run_trace("run 1");
+        run_prog("run 1");
         tb_info("T2: reset in the middle of the halt loop, everything again (RAM keeps its data)");
-        run_trace("run 2");
+        run_prog("run 2");
+        tb_info("T3: reset in the middle of the program (after 7 writes), then a full run");
+        run_prog("run 3", n_stop => 7);
+        run_prog("run 4");
 
         if G_INJECT then
-            tb_expect_errors(1, "E1: wrong RezOUT prediction must be caught");
-            run_trace("run 3", inject_at => 5);
+            tb_expect_errors(1, "E1: wrong register write prediction must be caught");
+            run_prog("run 5", inject_at => 5);
             tb_end_expect;
         end if;
 

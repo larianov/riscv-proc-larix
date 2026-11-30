@@ -1,10 +1,13 @@
 --------------------------------------------------------------------------------
 -- riscvregfile_tb : self-checking testbench for riscvregfile
 --
--- Spec: README "riscvregfile": 32 x 32-bit registers, 2 asynchronous reads, 1 write on the
--- rising clock edge, x0 always 0.
---   F1 a write with write_en = 1 is visible on both read ports after the rising edge
---   F2 before that edge the read ports still show the old value (write is synchronous)
+-- Spec: README "riscvregfile": 32 x 32-bit registers, 2 asynchronous reads, x0 always 0.
+-- Pipeline version: the write happens on the FALLING clock edge (middle of the cycle), so the
+-- value written by the W stage is read by the D stage in the same cycle (no W->D forwarding).
+--   F1 a write with write_en = 1 is visible on both read ports after the falling edge,
+--      i.e. still within the same clock cycle (before the next rising edge)
+--   F2 before that edge the read ports still show the old value (write is synchronous),
+--      and the rising edge does not write
 --   F3 write_en = 0 writes nothing
 --   F4 x0 reads 0 on both ports, also after writes to x0
 --   F5 both ports read independent registers (including the same one)
@@ -66,7 +69,7 @@ begin
         type flag_array is array (0 to 31) of boolean;
         variable model   : reg_array := (others => (others => '0'));
         variable written : flag_array := (0 => true, others => false);   -- x0 is always known
-        variable n_x0_wr, n_disabled, n_same_port, n_old_seen : natural := 0;
+        variable n_x0_wr, n_disabled, n_same_port, n_old_seen, n_same_cycle : natural := 0;
 
         -- read registers a/b on the two ports and compare with the model
         procedure read_check(a, b : natural; corrupt : boolean := false) is
@@ -86,30 +89,43 @@ begin
             if a = b then n_same_port := n_same_port + 1; end if;
         end procedure;
 
-        -- one write cycle; checks that the register keeps its old value until the edge
+        -- one write cycle, driven like the W stage (right after a rising edge); checks that the
+        -- register keeps its old value until the falling edge and has the new one right after it
         procedure write_reg(idx : natural; d : word_t; en : std_logic) is
         begin
-            wait until falling_edge(clk);          -- start mid-cycle: exactly one rising edge follows
+            wait until rising_edge(clk);           -- start of a cycle: exactly one falling edge follows
+            wait for C_TCO;
             wr_idx   <= std_logic_vector(to_unsigned(idx, 5));
             write_in <= d;
             write_en <= en;
             if en = '0' then write_in <= (others => 'X'); end if;
             rd_idx1  <= std_logic_vector(to_unsigned(idx, 5));
+            rd_idx2  <= std_logic_vector(to_unsigned(idx, 5));
             wait for C_TCO;
             if written(idx) then
-                tb_check_equal(rd_out1, model(idx), "x" & integer'image(idx) & " must keep its value before the edge");
+                tb_check_equal(rd_out1, model(idx), "x" & integer'image(idx) & " must keep its value before the falling edge");
                 n_old_seen := n_old_seen + 1;
             end if;
-            wait until rising_edge(clk);
+            wait until falling_edge(clk);
             if en = '1' and idx /= 0 then
                 model(idx)   := d;
                 written(idx) := true;
             end if;
             if idx = 0 and en = '1' then n_x0_wr := n_x0_wr + 1; end if;
             if en = '0' then n_disabled := n_disabled + 1; end if;
-            write_en <= '0' after C_TCO;
-            write_in <= (others => 'X') after C_TCO;
             wait for C_TCO;
+            -- same cycle, before the next rising edge: the D stage must already see the new value
+            if written(idx) then
+                tb_check_equal(rd_out2, model(idx), "x" & integer'image(idx) & " must be readable in the same cycle (after the falling edge)");
+                n_same_cycle := n_same_cycle + 1;
+            end if;
+            write_en <= '0';
+            write_in <= (others => 'X');
+            wait until rising_edge(clk);
+            wait for C_TCO;
+            if written(idx) then
+                tb_check_equal(rd_out1, model(idx), "x" & integer'image(idx) & " after the next rising edge");
+            end if;
         end procedure;
 
         variable v : word_t;
@@ -156,8 +172,9 @@ begin
 
         tb_info("coverage: x0 writes=" & integer'image(n_x0_wr) & " disabled=" & integer'image(n_disabled) &
                 " same reg on both ports=" & integer'image(n_same_port) &
-                " old value before edge=" & integer'image(n_old_seen));
-        tb_check(n_x0_wr > 0 and n_disabled > 0 and n_same_port > 0 and n_old_seen > 0, "coverage");
+                " old value before edge=" & integer'image(n_old_seen) &
+                " read in the same cycle=" & integer'image(n_same_cycle));
+        tb_check(n_x0_wr > 0 and n_disabled > 0 and n_same_port > 0 and n_old_seen > 0 and n_same_cycle > 0, "coverage");
 
         if G_INJECT then
             tb_expect_errors(1, "E1: wrong register model must be caught");

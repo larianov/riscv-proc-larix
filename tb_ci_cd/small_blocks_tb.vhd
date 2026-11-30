@@ -1,19 +1,24 @@
 --------------------------------------------------------------------------------
 -- small_blocks_tb : self-checking testbench for the small datapath blocks
---   pc, PCPlus4, PCTarget, ZeroGen, MuxJalr, Pc_mux, alu_mux, SrcAMux, result_mux
+--   pc, PCPlus4, PCTarget, ZeroGen, MuxJalr, Pc_mux, alu_mux, SrcAMux, result_mux,
+--   flopenrc, MuxHazardForwarding (pipeline)
 --
--- Spec: README "Datapath" table.
---   F1 pc: synchronous reset -> 0x0000_1000 (whatever PCNext is), else loads PCNext on every
---      rising edge; reset in the middle of activity works too
+-- Spec: README "Datapath" table; pipeline blocks: the usual 5-stage pipeline register / forwarding mux.
+--   F1 pc: synchronous reset -> 0x0000_1000 (whatever PCNext / en are, reset wins), else loads
+--      PCNext on a rising edge when en = 1 and holds when en = 0 (stall); reset mid-run works too
 --   F2 PCPlus4 = PC + 4 mod 2^32;  PCTarget = base + offset mod 2^32 (offset may be negative)
 --   F3 ZeroGen clears bit 0 and nothing else
 --   F4 MuxJalr: JalrReg 0 -> PC, 1 -> RD1
 --   F5 Pc_mux: 00 PC+4, 01 target, 10 mtvec, 11 mepc
 --   F6 alu_mux: 0 rd2, 1 imm;  SrcAMux: 00 rs1, 01 PC, 10 zero  (11 unspecified: not checked)
 --   F7 result_mux: 00 ALU, 01 load data, 10 PC+4, 11 CSR
+--   F8 flopenrc (pipeline register, WIDTH 32 and 1): synchronous rst -> 0 (wins over everything);
+--      else en = 1: clr = 1 -> 0 (flush), clr = 0 -> d; en = 0: hold (clr is ignored while
+--      stalled, as in the classic flopenrc)
+--   F9 MuxHazardForwarding: 00 register value, 01 Result_W, 10 Alu_Result_M (11 unspecified)
 -- Mux inputs always carry different random values, so a wrong selection is visible.
 -- Adders are checked against a ripple-carry model (not numeric_std "+").
--- E1 wrong mux prediction, E2 wrong pc prediction must be caught.
+-- E1 wrong mux prediction, E2 wrong pc prediction, E3 wrong flopenrc prediction must be caught.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -43,6 +48,12 @@ architecture sim of small_blocks_tb is
     signal rst     : std_logic := '1';
     signal pc_next : word_t := (others => '1');
     signal pc_reg  : word_t;
+    signal pc_en   : std_logic := '1';
+    -- flopenrc (32 and 1 bit wide)
+    signal f_rst, f_clr, f_en : std_logic := '1';
+    signal f_d, f_q : word_t := (others => '0');
+    signal f1_q     : std_logic_vector(0 downto 0);
+    signal fwd      : word_t;
     -- combinational blocks: d0..d3 are the data inputs
     signal d0, d1, d2, d3 : word_t := (others => '0');
     signal sel1           : std_logic := '0';
@@ -65,7 +76,13 @@ begin
     clock    : tb_clock(clk, C_PERIOD, run);
     watchdog : tb_watchdog(done, 1 ms);
 
-    u_pc : entity work.pc port map(clk => clk, rst => rst, PCNext => pc_next, PC_REG => pc_reg);
+    u_pc : entity work.pc port map(clk => clk, rst => rst, PCNext => pc_next, PC_REG => pc_reg, en => pc_en);
+    u_ff : entity work.flopenrc generic map(WIDTH => 32)
+        port map(clk => clk, rst => f_rst, clr => f_clr, en => f_en, d => f_d, q => f_q);
+    u_f1 : entity work.flopenrc generic map(WIDTH => 1)
+        port map(clk => clk, rst => f_rst, clr => f_clr, en => f_en, d => f_d(7 downto 7), q => f1_q);
+    u_fw : entity work.MuxHazardForwarding
+        port map(S => sel2, Orig => d0, Result_W => d1, Alu_Result_M => d2, OutP => fwd);
     u_p4 : entity work.PCPlus4 port map(PC => d0, PC_O => plus4);
     u_tg : entity work.PCTarget port map(PC => d0, offset => d1, PCOFFSET => target);
     u_zg : entity work.ZeroGen port map(INP => d0, OUTP => zeroed);
@@ -82,16 +99,43 @@ begin
         variable n_reset_mid, n_wrap : natural := 0;
 
         -- one clock: drive PCNext/rst after the edge, check pc_reg after the next edge
-        procedure pc_cycle(nxt : word_t; reset : std_logic; corrupt : boolean := false) is
+        procedure pc_cycle(nxt : word_t; reset : std_logic; en : std_logic := '1'; corrupt : boolean := false) is
         begin
             wait until falling_edge(clk);          -- start mid-cycle: exactly one rising edge follows
+            exp_pc  := pc_reg;                     -- value held on a stall
             pc_next <= nxt after C_TCO;
             rst     <= reset after C_TCO;
-            wait until rising_edge(clk);           -- edge where nxt/reset are sampled
+            pc_en   <= en after C_TCO;
+            wait until rising_edge(clk);           -- edge where nxt/reset/en are sampled
             wait for C_TCO + C_SETTLE;
-            if reset = '1' then exp_pc := RESET_PC; else exp_pc := nxt; end if;
+            if reset = '1' then exp_pc := RESET_PC; elsif en = '1' then exp_pc := nxt; end if;
             if corrupt then exp_pc := exp_pc xor x"00000004"; end if;
-            tb_check_equal(pc_reg, exp_pc, "pc after edge (rst=" & to_str(reset) & ", PCNext=" & to_str(nxt) & ")");
+            tb_check_equal(pc_reg, exp_pc, "pc after edge (rst=" & to_str(reset) & ", en=" & to_str(en) &
+                                           ", PCNext=" & to_str(nxt) & ")");
+        end procedure;
+
+        -- one clock of the pipeline register: model q_m, compare both widths after the edge
+        variable q_m : word_t := (others => '0');
+        variable n_ff_hold, n_ff_clr, n_ff_clr_hold, n_ff_rst : natural := 0;
+        procedure ff_cycle(d : word_t; r, c, e : std_logic; corrupt : boolean := false) is
+            variable exp : word_t;
+        begin
+            wait until falling_edge(clk);
+            f_d <= d after C_TCO; f_rst <= r after C_TCO; f_clr <= c after C_TCO; f_en <= e after C_TCO;
+            wait until rising_edge(clk);
+            wait for C_TCO + C_SETTLE;
+            if r = '1' then
+                q_m := (others => '0'); n_ff_rst := n_ff_rst + 1;
+            elsif e = '1' then
+                if c = '1' then q_m := (others => '0'); n_ff_clr := n_ff_clr + 1; else q_m := d; end if;
+            else
+                n_ff_hold := n_ff_hold + 1;
+                if c = '1' then n_ff_clr_hold := n_ff_clr_hold + 1; end if;
+            end if;
+            exp := q_m;
+            if corrupt then exp := not exp; end if;
+            tb_check_equal(f_q, exp, "flopenrc32 rst/clr/en=" & to_str(r) & to_str(c) & to_str(e) & " d=" & to_str(d));
+            tb_check_equal(f1_q(0), q_m(7), "flopenrc1 rst/clr/en=" & to_str(r) & to_str(c) & to_str(e));
         end procedure;
 
         -- distinct random data on d0..d3
@@ -135,6 +179,9 @@ begin
                 wait for C_SETTLE;
                 tb_check_equal(pcmux, d(s), "Pc_mux S=" & integer'image(s));
                 tb_check_equal(rmux, d(s), "result_mux S=" & integer'image(s));
+                if s < 3 then
+                    tb_check_equal(fwd, d(s), "MuxHazardForwarding S=" & integer'image(s));
+                end if;
                 if s < 2 then
                     tb_check_equal(amux, d(s), "SrcAMux S=" & integer'image(s));
                 elsif s = 2 then
@@ -164,6 +211,28 @@ begin
             end if;
         end loop;
         tb_check(n_reset_mid > 0, "coverage: reset during activity");
+
+        tb_info("T2b: pc stall (en = 0 holds, reset wins over en = 0)");
+        pc_cycle(x"80000000", '0');
+        pc_cycle(x"ABCDEF00", '0', '0');
+        pc_cycle(x"ABCDEF04", '0', '0');
+        pc_cycle(x"ABCDEF08", '1', '0');
+        for k in 1 to 200 loop
+            pc_cycle(rnd.slv(32), '0', rnd.slv(1)(0));
+        end loop;
+
+        tb_info("T2c: flopenrc: reset, load, flush, stall (clr ignored), random");
+        ff_cycle(x"FFFFFFFF", '1', '0', '1');
+        ff_cycle(x"FFFFFFFF", '0', '0', '1');
+        ff_cycle(x"00000000", '0', '0', '0');     -- hold all-ones
+        ff_cycle(x"00000000", '0', '1', '0');     -- clr while stalled: still hold
+        ff_cycle(x"12345678", '0', '1', '1');     -- flush
+        ff_cycle(x"A5A5A5A5", '0', '0', '1');
+        ff_cycle(x"5A5A5A5A", '1', '0', '0');     -- reset wins over stall
+        for k in 1 to 500 loop
+            ff_cycle(rnd.slv(32), std_logic(to_unsigned(boolean'pos(rnd.bool(0.05)), 1)(0)), rnd.slv(1)(0), rnd.slv(1)(0));
+        end loop;
+        tb_check(n_ff_hold > 0 and n_ff_clr > 0 and n_ff_clr_hold > 0 and n_ff_rst > 1, "coverage: flopenrc modes");
 
         tb_info("T3: adders, ZeroGen, muxes: directed corners");
         for k in 0 to 3 loop
@@ -197,6 +266,9 @@ begin
             tb_end_expect;
             tb_expect_errors(1, "E2: wrong pc prediction must be caught");
             pc_cycle(x"80000000", '0', corrupt => true);
+            tb_end_expect;
+            tb_expect_errors(1, "E3: wrong flopenrc prediction must be caught");
+            ff_cycle(x"0000FFFF", '0', '0', '1', corrupt => true);
             tb_end_expect;
         end if;
 

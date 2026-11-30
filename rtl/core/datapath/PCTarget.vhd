@@ -4,9 +4,9 @@ use ieee.numeric_std.all;
 
 entity PCTarget is
     port(
-        PC : in std_logic_vector(31 downto 0);
-        offset : in std_logic_vector(31 downto 0);
-        PCOFFSET: out std_logic_vector(31 downto 0) 
+        PC       : in  std_logic_vector(31 downto 0);
+        offset   : in  std_logic_vector(31 downto 0);
+        PCOFFSET : out std_logic_vector(31 downto 0)
     );
 end entity PCTarget;
 

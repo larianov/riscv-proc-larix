@@ -1,28 +1,43 @@
 --------------------------------------------------------------------------------
--- core_tb : random-program testbench for core against an instruction-level RV32I model
+-- core_tb : random-program testbench for the pipelined core against an instruction-level
+--           RV32I model (no timing in the model: latency independent)
 --
 -- Spec: README "Supported instructions", "CSRs", top-level port meanings, RV32I semantics.
--- irq = 0 here (interrupts: core_irq_tb).
+-- A pipeline must give exactly the results of executing the instructions one at a time, so
+-- the expectations are architectural, not per cycle. irq = 0 here (interrupts: core_irq_tb).
 --   F1 every supported instruction does what RV32I says: R-type, I-type ALU, lui, auipc,
 --      lb lh lw lbu lhu, sb sh sw, beq bne blt bge bltu bgeu, jal, jalr (bit 0 cleared),
 --      csrrw csrrs csrrc (csrrs/csrrc with rs1 = x0 only read)
 --   F2 misaligned lh/lhu/lw read 0; misaligned sh/sw write nothing (WE = 0000)
---   F3 store interface: WE = exactly the stored byte lanes, each enabled lane carries the
---      right byte of rs2; WE = 0000 for every non-store
---   F4 rez = ALU result: the value for ALU ops, the data address for loads/stores, the
---      lui/auipc result, rs1-rs2 / slt / sltu for branches (jal/jalr/CSR: not checked)
---   F5 illegal instructions (fence, ecall, ebreak, csrr*i, bad funct3/funct7, unknown opcode):
---      Illegal = 1, executed as a no-op: no register write, no store, PC + 4
---   F6 x0 stays 0 (random rd includes x0)
---   F7 reset: PC = 0x0000_1000
+--   F3 store interface: when WE /= 0000, rez = byte address, WE = exactly the stored byte
+--      lanes, each enabled lane of WD carries the right byte of rs2; no other cycle stores
+--   F4 hazards are invisible: back-to-back dependences (distance 1/2/3), load-use, CSR-use,
+--      store data / branch operands / jalr base produced by the previous instruction
+--   F5 control hazards are invisible: instructions fetched after a taken branch / jump are
+--      never executed (no write, no store from the wrong path)
+--   F6 illegal instructions are no-ops: no register write, no store, PC + 4
+--   F7 x0 stays 0 (random rd includes x0)
+--   F8 reset: PC = 0x0000_1000, fetch advances one word per cycle right after reset
+--   F10 synchronous memory interface (instruction and data memories are registered BRAMs):
+--      PC is the fetch address presented to the memory, instr is the word at the PC of the
+--      previous rising edge; PC_OLD is the fetch-stage PC (the address of the word on instr
+--      now). During reset PC = PC_OLD = 0x0000_1000, so the first instruction is ready when
+--      reset drops. Load data (OUT_OF_MEMORY_DATA) is the word at the rez of the previous edge.
+--   F9 the program finishes (no deadlock) and CPI stays < 3
+-- Not checked here: the Illegal flag (decode-stage signal, also set for bubbles; covered by
+-- controlblock_tb), rez outside store cycles, the per-cycle PC (speculative fetch).
 --
 -- Program (random per seed): prologue sets x1..x15 to random values and x31 = 0x1000 (jalr
 -- base, never a destination); body of random instructions on x0..x15 with forward branches/
--- jumps only, so it always terminates; epilogue "add x0, xN, x0" for N = 1..31 exposes every
--- register on rez (black-box register dump); halt "beq x0, x0, 0".
+-- jumps only, so it always terminates; epilogue "sw xN, 4N(x0)" for N = 1..31 dumps every
+-- register on the store port (black-box final state); halt "beq x0, x0, 0".
 -- Load data comes from a memory model that is a pure function of the address.
--- Checking: PC, Illegal, rez, WE, WD every cycle against the model.
--- E1 wrong PC prediction must be caught.
+-- Checking: the model produces two ordered streams, register writes (rd /= x0) and stores.
+--   reg_mon compares the register file write port (white-box, VHDL-2008 external names:
+--     the core has no retire port) with the first stream, in order,
+--   st_mon compares the store port (black-box) with the second stream, in order.
+--   Leftovers (lost writes), extra events (wrong-path / duplicated) and a stuck pipeline fail.
+-- E1 wrong register write, E2 wrong store prediction must be caught.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -40,7 +55,7 @@ end entity core_tb;
 architecture sim of core_tb is
     subtype word_t is std_logic_vector(31 downto 0);
     constant C_PERIOD : time := 10 ns;
-    constant ROM_SIZE : positive := 1024;
+    constant ROM_SIZE : positive := 2048;
     constant BASE     : natural := 16#1000#;     -- reset vector
     constant BASE_REG : natural := 31;           -- holds BASE, jalr base register
     constant N_REG    : natural := 15;           -- random instructions use x0..x15
@@ -52,8 +67,9 @@ architecture sim of core_tb is
     signal run     : boolean := true;
     signal done    : boolean := false;
     signal rst     : std_logic := '1';
-    signal instr   : word_t;
-    signal PC      : word_t;
+    signal instr   : word_t := NOP;
+    signal PC      : word_t;              -- PC_OLD of the core: fetch-stage PC
+    signal fetch_a : word_t;              -- PC of the core: address presented to the memory
     signal Illegal : std_logic;
     signal rez     : word_t;
     signal WE      : std_logic_vector(3 downto 0);
@@ -62,7 +78,14 @@ architecture sim of core_tb is
     signal rom     : rom_t := (others => NOP);
     signal halt_pc : natural := BASE;
 
-    shared variable rnd : tb_rand_t;
+    constant C_TCO    : time := 1 ns;
+    signal program_ready, model_ready : boolean := false;
+    signal n_retired  : positive := 1;
+    signal n_reg_seen, n_st_seen : natural := 0;
+
+    shared variable rnd   : tb_rand_t;
+    shared variable reg_q : tb_queue_t;      -- expected register writes: rd(5) & value(32)
+    shared variable st_q  : tb_queue_t;      -- expected stores: addr(32) & WE(4) & WD lanes(32, '-' = unused)
 
     ---------------------------------------------------------------- encoders (assembler)
     function u(v, n : natural) return std_logic_vector is
@@ -118,13 +141,22 @@ begin
     clock    : tb_clock(clk, C_PERIOD, run);
     watchdog : tb_watchdog(done, 2 ms);
 
-    -- instruction fetch: combinational ROM at BASE, nop elsewhere
-    instr <= rom((to_integer(unsigned(PC)) - BASE) / 4)
-             when unsigned(PC) >= BASE and unsigned(PC) < BASE + 4 * ROM_SIZE else NOP;
-    mem_rd <= mem_word(rez);
+    -- F10: synchronous memories (registered read, 1 cycle): instruction ROM at BASE (nop
+    -- elsewhere) addressed by the core's PC port, data memory addressed by rez
+    memory : process(clk)
+    begin
+        if rising_edge(clk) then
+            if unsigned(fetch_a) >= BASE and unsigned(fetch_a) < BASE + 4 * ROM_SIZE then
+                instr <= rom((to_integer(unsigned(fetch_a)) - BASE) / 4);
+            else
+                instr <= NOP;
+            end if;
+            mem_rd <= mem_word(rez);
+        end if;
+    end process memory;
 
     dut : entity work.core
-        port map(rst => rst, clk => clk, instr => instr, PC => PC, Illegal => Illegal, rez => rez,
+        port map(rst => rst, clk => clk, instr => instr, PC => fetch_a, PC_OLD => PC, Illegal => Illegal, rez => rez,
                  OUT_OF_MEMORY_DATA => mem_rd, WD => WD, WE => WE, irq => '0');
 
     ---------------------------------------------------------------- program generator
@@ -225,8 +257,15 @@ begin
                 end if;
             elsif kind < 74 then                                 -- jal forward
                 emit(enc_j(4 * rnd.int(1, 3), r_reg));
-            elsif kind < 78 and n < 480 then                     -- jalr x31 + odd imm -> bit 0 cleared
+            elsif kind < 76 and n < 480 then                     -- jalr x31 + odd imm -> bit 0 cleared
                 emit(enc_i("1100111", 4 * (n + 1 + rnd.int(1, 2)) + rnd.int(0, 1), BASE_REG, 0, r_reg));
+            elsif kind < 78 then                                 -- auipc xk,0 ; jalr rd, imm(xk): base from the previous instr
+                -- branches / jumps reach at most 3 words ahead: two nops keep earlier ones from
+                -- landing on the jalr and skipping the auipc (the base would be garbage)
+                emit(NOP); emit(NOP);
+                f3 := rnd.int(1, N_REG);
+                emit(enc_u(0, f3, "0010111"));
+                emit(enc_i("1100111", 4 * rnd.int(2, 3) + rnd.int(0, 1), f3, 0, r_reg));
             elsif kind < 84 then                                 -- lui / auipc
                 if rnd.bool then
                     emit(enc_u(rnd.int(0, 1048575), r_reg, "0110111"));
@@ -242,29 +281,39 @@ begin
 
         -- epilogue: register dump through rez, then halt
         for r in 1 to 31 loop
-            emit(enc_r(0, 0, r, 0, 0));                          -- add x0, xr, x0
+            emit(enc_s(4 * r, r, 0, 2));                         -- sw xr, 4r(x0)
         end loop;
         halt_pc <= BASE + 4 * n;
         emit(HALT_W);
         rom <= p;
+        program_ready <= true;
         wait;
     end process gen;
 
-    ---------------------------------------------------------------- model + checker
-    check : process
+    ---------------------------------------------------------------- ISA model -> expected events
+    -- Runs the generated program instruction by instruction (RV32I semantics, no timing) and
+    -- pushes, in program order, every register write (rd /= x0) and every store that writes at
+    -- least one byte. Called once, before reset is released.
+    model : process
         type reg_array is array (0 to 31) of word_t;
         variable regs : reg_array := (others => (others => '0'));
         variable pc_m : natural := BASE;
         variable s_mie, s_mpie, s_meie : std_logic := '0';
         variable s_mtvec, s_mepc, s_mcause : word_t := (others => '0');
+        -- hazard bookkeeping: dynamic index of the last writer of each register and its kind
+        type int_array is array (0 to 31) of integer;
+        variable last_wr   : int_array := (others => -100);
+        variable last_kind : int_array := (others => 0);     -- 0 ALU, 1 load, 2 PC+4, 3 CSR
+        variable idx       : natural := 0;
+        variable n_instr   : natural := 0;
 
         type count_t is record
-            r, i, ld, ld_mis, st, st_mis, br_t, br_n, jal, jalr, lui, auipc, csr, csr_ro, ill, x0_wr : natural;
+            r, i, ld, ld_mis, st, st_mis, br_t, br_n, jal, jalr, lui, auipc, csr, csr_ro, ill, x0_wr,
+            dep1, dep2, dep3, ld_use1, ld_use2, csr_use1, link_use, st_data_dep, br_dep1, jalr_dep1 : natural;
         end record;
         variable cnt : count_t := (others => 0);
         type br_array is array (0 to 7) of natural;
         variable br_taken, br_not : br_array := (others => 0);
-        variable cycles : natural := 0;
 
         impure function csr_read(num : std_logic_vector(11 downto 0)) return word_t is
             variable v : word_t := (others => '0');
@@ -313,8 +362,30 @@ begin
             return v;
         end function;
 
-        -- model one instruction; checks DUT outputs of this cycle
-        procedure step(w : word_t; corrupt : boolean := false) is
+        -- count how far back the producer of a source register is (forwarding / stall coverage)
+        procedure note_use(rs : natural; is_store_data, is_branch, is_jalr : boolean := false) is
+            variable d : integer;
+        begin
+            if rs = 0 then return; end if;
+            d := idx - last_wr(rs);
+            if d = 1 then
+                cnt.dep1 := cnt.dep1 + 1;
+                if last_kind(rs) = 1 then cnt.ld_use1 := cnt.ld_use1 + 1; end if;
+                if last_kind(rs) = 3 then cnt.csr_use1 := cnt.csr_use1 + 1; end if;
+                if is_store_data then cnt.st_data_dep := cnt.st_data_dep + 1; end if;
+                if is_branch then cnt.br_dep1 := cnt.br_dep1 + 1; end if;
+                if is_jalr then cnt.jalr_dep1 := cnt.jalr_dep1 + 1; end if;
+            elsif d = 2 then
+                cnt.dep2 := cnt.dep2 + 1;
+                if last_kind(rs) = 1 then cnt.ld_use2 := cnt.ld_use2 + 1; end if;
+            elsif d = 3 then
+                cnt.dep3 := cnt.dep3 + 1;
+            end if;
+            if last_kind(rs) = 2 and d <= 3 then cnt.link_use := cnt.link_use + 1; end if;
+        end procedure;
+
+        -- one instruction of the ISA model
+        procedure step(w : word_t) is
             variable op  : std_logic_vector(6 downto 0) := w(6 downto 0);
             variable f3  : natural := to_integer(unsigned(w(14 downto 12)));
             variable f7  : natural := to_integer(unsigned(w(31 downto 25)));
@@ -331,58 +402,58 @@ begin
             variable imm_u : word_t := w(31 downto 12) & x"000";
             variable pcv   : word_t := std_logic_vector(to_unsigned(pc_m, 32));
             variable next_pc : natural := pc_m + 4;
-            variable exp_rez : word_t;
-            variable chk_rez : boolean := true;
             variable wr_val  : word_t;
             variable do_wr   : boolean := false;
+            variable kind    : natural := 0;
+            variable addr    : word_t;
             variable exp_we  : std_logic_vector(3 downto 0) := "0000";
+            variable exp_wd  : word_t := (others => '-');
             variable size, off : natural;
             variable taken   : boolean;
             variable old     : word_t;
-            variable exp_pc  : word_t := pcv;
             variable tgt     : word_t;
         begin
-            if corrupt then exp_pc := std_logic_vector(unsigned(pcv) + 4); end if;
-            tb_check_equal(PC, exp_pc, "PC");
-            tb_check_equal(Illegal, c.Illegal, "Illegal for " & to_str(w) & " at " & to_str(pcv));
-
             if c.Illegal = '1' then
-                chk_rez := false;
                 cnt.ill := cnt.ill + 1;
             elsif op = "0110011" then                                     -- R-type
-                exp_rez := ref_alu(a, b, alu_code(f3, f7 = 32));
-                wr_val := exp_rez; do_wr := true;
+                note_use(rs1); note_use(rs2);
+                wr_val := ref_alu(a, b, alu_code(f3, f7 = 32)); do_wr := true;
                 cnt.r := cnt.r + 1;
             elsif op = "0010011" then                                     -- I-type ALU
-                exp_rez := ref_alu(a, imm_i, alu_code(f3, f3 = 5 and f7 = 32));
-                wr_val := exp_rez; do_wr := true;
+                note_use(rs1);
+                wr_val := ref_alu(a, imm_i, alu_code(f3, f3 = 5 and f7 = 32)); do_wr := true;
                 cnt.i := cnt.i + 1;
             elsif op = "0000011" then                                     -- load
-                exp_rez := std_logic_vector(unsigned(a) + unsigned(imm_i));
-                wr_val := load_val(f3, exp_rez); do_wr := true;
+                note_use(rs1);
+                addr := std_logic_vector(unsigned(a) + unsigned(imm_i));
+                wr_val := load_val(f3, addr); do_wr := true; kind := 1;
                 cnt.ld := cnt.ld + 1;
-                if (f3 = 1 or f3 = 5) and exp_rez(0) = '1' then cnt.ld_mis := cnt.ld_mis + 1; end if;
-                if f3 = 2 and exp_rez(1 downto 0) /= "00" then cnt.ld_mis := cnt.ld_mis + 1; end if;
+                if (f3 = 1 or f3 = 5) and addr(0) = '1' then cnt.ld_mis := cnt.ld_mis + 1; end if;
+                if f3 = 2 and addr(1 downto 0) /= "00" then cnt.ld_mis := cnt.ld_mis + 1; end if;
             elsif op = "0100011" then                                     -- store
-                exp_rez := std_logic_vector(unsigned(a) + unsigned(imm_s));
+                note_use(rs1); note_use(rs2, is_store_data => true);
+                addr := std_logic_vector(unsigned(a) + unsigned(imm_s));
                 size := 2 ** f3;
-                off  := to_integer(unsigned(exp_rez(1 downto 0)));
+                off  := to_integer(unsigned(addr(1 downto 0)));
                 if off mod size = 0 then
                     for i in 0 to size - 1 loop
                         exp_we(off + i) := '1';
+                        exp_wd(8 * (off + i) + 7 downto 8 * (off + i)) := b(8 * i + 7 downto 8 * i);
                     end loop;
+                    st_q.push(addr & exp_we & exp_wd);
                 else
-                    cnt.st_mis := cnt.st_mis + 1;
+                    cnt.st_mis := cnt.st_mis + 1;                         -- WE = 0000: invisible
                 end if;
                 cnt.st := cnt.st + 1;
             elsif op = "1100011" then                                     -- branch
+                note_use(rs1, is_branch => true); note_use(rs2, is_branch => true);
                 case f3 is
-                    when 0 => taken := a = b;                          exp_rez := ref_alu(a, b, "1000");
-                    when 1 => taken := a /= b;                         exp_rez := ref_alu(a, b, "1000");
-                    when 4 => taken := signed(a) < signed(b);          exp_rez := ref_alu(a, b, "0010");
-                    when 5 => taken := signed(a) >= signed(b);         exp_rez := ref_alu(a, b, "0010");
-                    when 6 => taken := unsigned(a) < unsigned(b);      exp_rez := ref_alu(a, b, "0011");
-                    when others => taken := unsigned(a) >= unsigned(b); exp_rez := ref_alu(a, b, "0011");
+                    when 0 => taken := a = b;
+                    when 1 => taken := a /= b;
+                    when 4 => taken := signed(a) < signed(b);
+                    when 5 => taken := signed(a) >= signed(b);
+                    when 6 => taken := unsigned(a) < unsigned(b);
+                    when others => taken := unsigned(a) >= unsigned(b);
                 end case;
                 if taken then
                     next_pc := to_integer(unsigned(pcv) + unsigned(imm_b));
@@ -393,29 +464,26 @@ begin
                     cnt.br_n := cnt.br_n + 1;
                 end if;
             elsif op = "1101111" then                                     -- jal
-                chk_rez := false;
-                wr_val := std_logic_vector(to_unsigned(pc_m + 4, 32)); do_wr := true;
+                wr_val := std_logic_vector(to_unsigned(pc_m + 4, 32)); do_wr := true; kind := 2;
                 next_pc := to_integer(unsigned(pcv) + unsigned(imm_j));
                 cnt.jal := cnt.jal + 1;
             elsif op = "1100111" then                                     -- jalr
-                chk_rez := false;
-                wr_val := std_logic_vector(to_unsigned(pc_m + 4, 32)); do_wr := true;
+                note_use(rs1, is_jalr => true);
+                wr_val := std_logic_vector(to_unsigned(pc_m + 4, 32)); do_wr := true; kind := 2;
                 tgt := std_logic_vector(unsigned(a) + unsigned(imm_i));
                 tgt(0) := '0';
                 next_pc := to_integer(unsigned(tgt));
                 cnt.jalr := cnt.jalr + 1;
             elsif op = "0110111" then                                     -- lui
-                exp_rez := imm_u;
-                wr_val := exp_rez; do_wr := true;
+                wr_val := imm_u; do_wr := true;
                 cnt.lui := cnt.lui + 1;
             elsif op = "0010111" then                                     -- auipc
-                exp_rez := std_logic_vector(unsigned(pcv) + unsigned(imm_u));
-                wr_val := exp_rez; do_wr := true;
+                wr_val := std_logic_vector(unsigned(pcv) + unsigned(imm_u)); do_wr := true;
                 cnt.auipc := cnt.auipc + 1;
             else                                                          -- csrrw / csrrs / csrrc
-                chk_rez := false;
+                note_use(rs1);
                 old := csr_read(w(31 downto 20));
-                wr_val := old; do_wr := true;
+                wr_val := old; do_wr := true; kind := 3;
                 case f3 is
                     when 1 => csr_write(w(31 downto 20), a);
                     when 2 => if rs1 /= 0 then csr_write(w(31 downto 20), old or a); else cnt.csr_ro := cnt.csr_ro + 1; end if;
@@ -424,52 +492,45 @@ begin
                 cnt.csr := cnt.csr + 1;
             end if;
 
-            if chk_rez then
-                tb_check_equal(rez, exp_rez, "rez for " & to_str(w) & " at " & to_str(pcv));
-            end if;
-            tb_check_equal(WE, exp_we, "WE for " & to_str(w) & " at " & to_str(pcv));
-            for lane in 0 to 3 loop
-                if exp_we(lane) = '1' then
-                    tb_check_equal(WD(8 * lane + 7 downto 8 * lane), b(8 * (lane - off) + 7 downto 8 * (lane - off)),
-                                   "WD lane " & integer'image(lane) & " for " & to_str(w) & " at " & to_str(pcv));
-                end if;
-            end loop;
-
             if do_wr then
                 if rd = 0 then
                     cnt.x0_wr := cnt.x0_wr + 1;
                 else
                     regs(rd) := wr_val;
+                    reg_q.push(std_logic_vector(to_unsigned(rd, 5)) & wr_val);
+                    last_wr(rd) := idx;
+                    last_kind(rd) := kind;
                 end if;
             end if;
+            idx := idx + 1;
             pc_m := next_pc;
         end procedure;
     begin
-        tb_info("core_tb seed=" & integer'image(G_SEED));
-        wait until falling_edge(clk);
-        wait until falling_edge(clk);
-        tb_check_equal(PC, x"00001000", "reset vector");
-        rst <= '0';
-
-        tb_set_verbose(false);
+        wait until program_ready;
         while pc_m /= halt_pc loop
             step(rom((pc_m - BASE) / 4));
-            cycles := cycles + 1;
-            exit when tb_error_count > 20;           -- the model has diverged: stop the flood
-            wait until falling_edge(clk);
+            n_instr := n_instr + 1;
         end loop;
-        tb_set_verbose(true);
+        n_retired <= n_instr;
 
-        tb_info(integer'image(cycles) & " instructions: R " & integer'image(cnt.r) & ", I " & integer'image(cnt.i) &
+        tb_info("model: " & integer'image(n_instr) & " instructions: R " & integer'image(cnt.r) & ", I " & integer'image(cnt.i) &
                 ", load " & integer'image(cnt.ld) & " (misaligned " & integer'image(cnt.ld_mis) & "), store " &
                 integer'image(cnt.st) & " (misaligned " & integer'image(cnt.st_mis) & "), branch taken/not " &
                 integer'image(cnt.br_t) & "/" & integer'image(cnt.br_n) & ", jal " & integer'image(cnt.jal) &
                 ", jalr " & integer'image(cnt.jalr) & ", lui/auipc " & integer'image(cnt.lui) & "/" &
                 integer'image(cnt.auipc) & ", csr " & integer'image(cnt.csr) & " (read-only " &
                 integer'image(cnt.csr_ro) & "), illegal " & integer'image(cnt.ill) & ", rd=x0 " & integer'image(cnt.x0_wr));
+        tb_info("model hazards: use at distance 1/2/3 " & integer'image(cnt.dep1) & "/" & integer'image(cnt.dep2) & "/" &
+                integer'image(cnt.dep3) & ", load-use d1/d2 " & integer'image(cnt.ld_use1) & "/" & integer'image(cnt.ld_use2) &
+                ", csr-use d1 " & integer'image(cnt.csr_use1) & ", link use " & integer'image(cnt.link_use) &
+                ", store data d1 " & integer'image(cnt.st_data_dep) & ", branch operand d1 " & integer'image(cnt.br_dep1) &
+                ", jalr base d1 " & integer'image(cnt.jalr_dep1));
         tb_check(cnt.r > 0 and cnt.i > 0 and cnt.ld_mis > 0 and cnt.st_mis > 0 and cnt.jal > 0 and cnt.jalr > 0 and
                  cnt.lui > 0 and cnt.auipc > 0 and cnt.csr_ro > 0 and cnt.ill > 0 and cnt.x0_wr > 0,
                  "coverage: an instruction class was never executed");
+        tb_check(cnt.dep1 > 0 and cnt.dep2 > 0 and cnt.dep3 > 0 and cnt.ld_use1 > 0 and cnt.ld_use2 > 0 and
+                 cnt.csr_use1 > 0 and cnt.st_data_dep > 0 and cnt.br_dep1 > 0 and cnt.jalr_dep1 > 0,
+                 "coverage: a hazard case (forwarding / load-use / CSR-use) was never produced");
         for f3 in 0 to 7 loop
             if f3 /= 2 and f3 /= 3 then
                 tb_check(br_taken(f3) > 0 and br_not(f3) > 0,
@@ -477,22 +538,116 @@ begin
                          ", not taken " & integer'image(br_not(f3)));
             end if;
         end loop;
+        model_ready <= true;
+        wait;
+    end process model;
 
-        tb_info("halt loop must stay put");
-        for i in 1 to 3 loop
-            step(HALT_W);
-            wait until falling_edge(clk);
-        end loop;
-
-        if G_INJECT then
-            tb_expect_errors(1, "E1: wrong PC prediction must be caught");
-            step(HALT_W, corrupt => true);
-            tb_end_expect;
+    ---------------------------------------------------------------- monitors (always listening)
+    -- register writes, in order, seen at the register file write port (it writes on the falling edge)
+    reg_mon : process
+        alias rf_we   is <<signal .core_tb.dut.DataPath_inst.riscvregfile_inst.write_en : std_logic>>;
+        alias rf_idx  is <<signal .core_tb.dut.DataPath_inst.riscvregfile_inst.write_idx : std_logic_vector(4 downto 0)>>;
+        alias rf_data is <<signal .core_tb.dut.DataPath_inst.riscvregfile_inst.write_In : std_logic_vector(31 downto 0)>>;
+        variable e : std_logic_vector(36 downto 0);
+        variable n : natural := 0;
+    begin
+        wait until falling_edge(clk);
+        if rst = '0' then
+            if is_x(rf_we) then
+                tb_error("register file write enable is " & to_str(rf_we));
+            elsif rf_we = '1' and rf_idx /= "00000" then
+                if reg_q.is_empty then
+                    tb_error("unexpected register write x" & integer'image(to_integer(unsigned(rf_idx))) &
+                             " = " & to_str(rf_data) & " (the program has no more register writes)");
+                else
+                    e := reg_q.pop;
+                    n := n + 1;
+                    if G_INJECT and n = 10 then
+                        tb_expect_errors(1, "E1: wrong register write prediction must be caught");
+                        e(0) := not e(0);
+                    end if;
+                    tb_check_equal(rf_idx, e(36 downto 32), "register write #" & integer'image(n) & ": rd");
+                    tb_check_equal(rf_data, e(31 downto 0), "register write #" & integer'image(n) & " to x" &
+                                   integer'image(to_integer(unsigned(e(36 downto 32)))));
+                    if G_INJECT and n = 10 then tb_end_expect; end if;
+                end if;
+                n_reg_seen <= n;
+            end if;
         end if;
+    end process reg_mon;
+
+    -- stores, in order, seen on the data port (address on rez, byte lanes on WE, data on WD)
+    st_mon : process
+        variable e : std_logic_vector(67 downto 0);
+        variable n : natural := 0;
+    begin
+        wait until falling_edge(clk);
+        if rst = '0' then
+            if is_x(WE) then
+                tb_error("WE is " & to_str(WE));
+            elsif WE /= "0000" then
+                if st_q.is_empty then
+                    tb_error("unexpected store WE=" & to_str(WE) & " addr=" & to_str(rez) & " WD=" & to_str(WD));
+                else
+                    e := st_q.pop;
+                    n := n + 1;
+                    if G_INJECT and n = 3 then
+                        tb_expect_errors(1, "E2: wrong store prediction must be caught");
+                        e(35) := not e(35);
+                    end if;
+                    tb_check_equal(rez, e(67 downto 36), "store #" & integer'image(n) & ": address");
+                    tb_check_equal(WE, e(35 downto 32), "store #" & integer'image(n) & " to " & to_str(e(67 downto 36)) & ": WE");
+                    tb_check(std_match(WD, e(31 downto 0)), "store #" & integer'image(n) & " to " & to_str(e(67 downto 36)) &
+                             ": WD got " & to_str(WD) & ", expected lanes " & to_string(e(31 downto 0)));
+                    if G_INJECT and n = 3 then tb_end_expect; end if;
+                end if;
+                n_st_seen <= n;
+            end if;
+        end if;
+    end process st_mon;
+
+    ---------------------------------------------------------------- main: reset, run, finish
+    main : process
+        variable cyc : natural := 0;
+    begin
+        tb_info("core_tb seed=" & integer'image(G_SEED));
+        wait until model_ready;
+        wait until falling_edge(clk);
+        wait until falling_edge(clk);
+        tb_check_equal(PC, x"00001000", "PC_OLD during reset (reset vector)");
+        tb_check_equal(fetch_a, x"00001000", "PC (fetch address) during reset: reset vector read before reset drops");
+        wait until rising_edge(clk);
+        rst <= '0' after C_TCO;
+        wait until rising_edge(clk);
+        wait for C_TCO;
+        tb_check_equal(PC, x"00001004", "PC_OLD one cycle after reset (first fetch done)");
+        tb_check_equal(fetch_a, x"00001008", "PC (fetch address) one cycle after reset: one word ahead of PC_OLD");
+
+        -- run until every expected write / store has been seen; a stuck pipeline ends here
+        while not (reg_q.is_empty and st_q.is_empty) loop
+            wait until rising_edge(clk);
+            cyc := cyc + 1;
+            if cyc > 8 * n_retired + 200 then
+                tb_error("timeout: " & integer'image(reg_q.count) & " register writes and " &
+                         integer'image(st_q.count) & " stores never happened (pipeline stuck or wrong path)");
+                exit;
+            end if;
+            exit when tb_error_count > 20;           -- diverged: stop the flood
+        end loop;
+        tb_info(integer'image(n_retired) & " instructions in " & integer'image(cyc) & " cycles (CPI " &
+                integer'image(100 * cyc / n_retired) & "/100), " & integer'image(n_reg_seen) & " register writes, " &
+                integer'image(n_st_seen) & " stores checked");
+        tb_check(cyc < 3 * n_retired, "performance: CPI >= 3 means stalls / flushes far beyond the hazards");
+
+        tb_info("halt loop: no more writes or stores for 40 cycles");
+        for i in 1 to 40 loop
+            wait until rising_edge(clk);
+        end loop;
+        tb_check(n_reg_seen > 100 and n_st_seen > 31, "monitors saw too few events");
 
         done <= true;
         run  <= false;
         tb_finish;
         wait;
-    end process check;
+    end process main;
 end architecture sim;
