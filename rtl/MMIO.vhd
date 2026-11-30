@@ -10,7 +10,7 @@ entity MMIO is
         WE3M_1   : out std_logic_vector(3 downto 0);
         WE3_2    : out std_logic_vector(3 downto 0);
         We_3     : out std_logic;
-        We_4     : out std_logic;
+        We3_4     : out std_logic_vector(3 downto 0);
         We_5     : out std_logic;
         RDsel    : out std_logic_vector(2 downto 0);
         intersel : out std_logic_vector(1 downto 0)
@@ -35,7 +35,7 @@ begin
         WE3M_1 <= "0000";
         WE3_2  <= "0000";
         We_3   <= '0';
-        We_4   <= '0';
+        We3_4   <= (others => '0');
         We_5   <= '0';
         if address >= x"8000_0000" then --RAM
             WE3M_1 <= MemWrite;
@@ -54,12 +54,8 @@ begin
                 We_3 <= '0';
             end if;
         elsif address >= x"0200_0000" and address <= x"0200_FFFF" then --CLINT
+            We3_4 <= MemWrite;
             RDsel <= "100";
-            if to_integer(UNSIGNED(MemWrite)) > 0 then
-                We_4 <= '1';
-            else
-                We_4 <= '0';
-            end if;
         elsif address >= x"1000_1000" and address <= x"1000_1000" then --GPIO
             if to_integer(UNSIGNED(MemWrite)) > 0 then
                 We_5 <= '1';

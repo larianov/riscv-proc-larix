@@ -5,7 +5,8 @@
 -- (5 stages F D E M W, stage registers with synchronous reset and flush):
 --   F1 decode outputs of the instruction in D (instrD), combinational, = README table:
 --      RegWrite ASrc BSrc Illegal ImmSrc Result_Src alu_control CSWrite CSRop JalrReg
---   F2 TRAP = irq and MIE and MEIE and ValidE (no trap on a bubble in E)
+--   F2 TRAP = irq_From_Csr and ValidE (no trap on a bubble in E). irq_From_Csr is the CSR
+--      block's "interrupt pending and enabled" (mstatus.MIE / mie masking is csrblock_tb's job)
 --   F3 branch / jump / mret of an instruction move D -> E on each rising edge; FlushE turns the
 --      E stage into a bubble; the branch decision is made in E with the E-stage Zero input:
 --      beq on Zero = 1, bne on Zero = 0, blt/bltu when slt = 1 (Zero = 0), bge/bgeu when
@@ -20,7 +21,7 @@
 -- explicit per-instruction table (not the RTL's xor formula), a 2-register E/M model.
 -- Every cycle: inputs driven C_TCO after the rising edge, all outputs checked before the next one.
 -- Stimulus: examples, every opcode x funct3 with random other fields, then random cycles with
--- random Zero / flushes / irq / MIE / MEIE / ValidE and occasional reset.
+-- random Zero / flushes / irq_From_Csr / ValidE and occasional reset.
 -- E1 wrong PCsrc prediction, E2 wrong Mem_Write prediction must be caught.
 --------------------------------------------------------------------------------
 library ieee;
@@ -48,7 +49,7 @@ architecture sim of controlblock_tb is
     signal rst         : std_logic := '1';
     signal instrD      : word_t := (others => '0');
     signal zero        : std_logic := '0';
-    signal irq, MIE, MEIE, ValidE : std_logic := '0';
+    signal irq_From_Csr, ValidE : std_logic := '0';
     signal FlushE, FlushM : std_logic := '0';
     signal Illegal, RegWrite, BSrc, Mem_Write, JalrReg, TRAP, CSWrite, MRET : std_logic;
     signal PCsrc, Result_Src, CSRop, ASrc : std_logic_vector(1 downto 0);
@@ -64,7 +65,7 @@ begin
         port map(clk => clk, rst => rst, instrD => instrD, zero => zero, Illegal => Illegal,
                  RegWrite => RegWrite, ASrc => ASrc, BSrc => BSrc, ImmSrc => ImmSrc,
                  alu_control => alu_control, PCsrc => PCsrc, Result_Src => Result_Src,
-                 Mem_Write => Mem_Write, irq => irq, MIE => MIE, MEIE => MEIE, TRAP => TRAP,
+                 Mem_Write => Mem_Write, irq_From_Csr => irq_From_Csr, TRAP => TRAP,
                  CSRop => CSRop, CSWrite => CSWrite, MRET => MRET, JalrReg => JalrReg,
                  FlushE => FlushE, ValidE => ValidE, FlushM => FlushM);
 
@@ -98,20 +99,20 @@ begin
         end function;
 
         -- one clock cycle: drive inputs after the edge, check outputs, then the model takes the edge
-        procedure cycle(w : word_t; z, i, m, e, v, fe, fm, r : std_logic;
+        procedure cycle(w : word_t; z, i, v, fe, fm, r : std_logic;
                         corrupt_pc, corrupt_mw : boolean := false) is
             variable c        : ctl_t := ref_decode(w);
-            variable trap     : std_logic := i and m and e and v;
+            variable trap_e   : std_logic := i and v;
             variable exp_pc   : std_logic_vector(1 downto 0);
             variable exp_mw   : std_logic;
             variable exp, got : std_logic_vector(21 downto 0);
         begin
-            instrD <= w; zero <= z; irq <= i; MIE <= m; MEIE <= e; ValidE <= v;
+            instrD <= w; zero <= z; irq_From_Csr <= i; ValidE <= v;
             FlushE <= fe; FlushM <= fm; rst <= r;
             wait for C_TCO;
 
             -- F2 / F4 / F5 / F6: outputs that come from the E / M stages
-            if trap = '1' then
+            if trap_e = '1' then
                 exp_pc := "10";
             elsif e_st.mret = '1' then
                 exp_pc := "11";
@@ -120,13 +121,13 @@ begin
             else
                 exp_pc := "00";
             end if;
-            if v = '0' and i = '1' and m = '1' and e = '1' then n_trap_bubble := n_trap_bubble + 1; end if;
+            if v = '0' and i = '1' then n_trap_bubble := n_trap_bubble + 1; end if;
             if e_st.branch = '1' then n_br_e := n_br_e + 1; end if;
             exp_mw := m_wr;
             if corrupt_pc then exp_pc := not exp_pc; end if;
             if corrupt_mw then exp_mw := not exp_mw; end if;
-            tb_check_equal(TRAP, trap, "TRAP irq/MIE/MEIE/ValidE=" & to_str(i) & to_str(m) & to_str(e) & to_str(v));
-            tb_check_equal(PCsrc, exp_pc, "PCsrc, E instr=" & to_str(e_st.w) & " zero=" & to_str(z) & " trap=" & to_str(trap));
+            tb_check_equal(TRAP, trap_e, "TRAP irq_From_Csr/ValidE=" & to_str(i) & to_str(v));
+            tb_check_equal(PCsrc, exp_pc, "PCsrc, E instr=" & to_str(e_st.w) & " zero=" & to_str(z) & " trap=" & to_str(trap_e));
             tb_check_equal(MRET, e_st.mret, "MRET, E instr=" & to_str(e_st.w));
             tb_check_equal(Mem_Write, exp_mw, "Mem_Write (store in M)");
             pcsrc_hits(to_integer(unsigned(PCsrc))) := pcsrc_hits(to_integer(unsigned(PCsrc))) + 1;
@@ -167,10 +168,17 @@ begin
             end if;
         end procedure;
 
+        -- '1' with probability p
+        impure function rnd_bit(p : real) return std_logic is
+        begin
+            if rnd.bool(p) then return '1'; end if;
+            return '0';
+        end function;
+
         -- a cycle with no flush / irq
         procedure quiet(w : word_t; z : std_logic := '0') is
         begin
-            cycle(w, z, '0', '0', '0', '1', '0', '0', '0');
+            cycle(w, z, '0', '1', '0', '0', '0');
         end procedure;
 
         type word_array is array (natural range <>) of word_t;
@@ -210,9 +218,9 @@ begin
         wait for C_TCO;
 
         tb_info("T0: reset with a store/jump/mret in D: nothing may come out of E/M");
-        cycle(x"0020A423", '1', '1', '1', '1', '0', '0', '0', '1');
-        cycle(x"30200073", '1', '0', '0', '0', '0', '0', '0', '1');
-        cycle(x"008000EF", '0', '0', '0', '0', '0', '0', '0', '1');
+        cycle(x"0020A423", '1', '1', '0', '0', '0', '1');
+        cycle(x"30200073", '1', '0', '0', '0', '0', '1');
+        cycle(x"008000EF", '0', '0', '0', '0', '0', '1');
 
         tb_info("T1: each example followed by bubbles, with Zero = 0 and 1");
         for k in EXAMPLES'range loop
@@ -225,10 +233,10 @@ begin
 
         tb_info("T2: back-to-back stores / branches / mret, flushes on the way");
         quiet(x"0020A423"); quiet(x"0020A423"); quiet(x"00000463", '1'); quiet(x"30200073");
-        cycle(x"0020A423", '0', '0', '0', '0', '1', '1', '0', '0');      -- store in D flushed into E
-        cycle(x"00000013", '0', '0', '0', '0', '1', '0', '0', '0');
+        cycle(x"0020A423", '0', '0', '1', '1', '0', '0');      -- store in D flushed into E
+        cycle(x"00000013", '0', '0', '1', '0', '0', '0');
         quiet(x"0020A423");
-        cycle(x"00000013", '0', '1', '1', '1', '1', '1', '1', '0');      -- trap: store in E cancelled
+        cycle(x"00000013", '0', '1', '1', '1', '1', '0');      -- trap: store in E cancelled
         quiet(x"00000013"); quiet(x"00000013");
 
         tb_info("T3: every opcode x funct3, random other fields and context");
@@ -239,7 +247,7 @@ begin
                 w(6 downto 0) := std_logic_vector(to_unsigned(op, 7));
                 w(14 downto 12) := std_logic_vector(to_unsigned(f3, 3));
                 if rnd.bool then w(31 downto 25) := "0000000"; end if;   -- make R/I-type legal often
-                cycle(w, rnd.slv(1)(0), rnd.slv(1)(0), rnd.slv(1)(0), rnd.slv(1)(0), rnd.slv(1)(0),
+                cycle(w, rnd.slv(1)(0), rnd_bit(0.1), rnd.slv(1)(0),          -- irq rare: keep branches visible
                       std_logic(to_unsigned(boolean'pos(rnd.bool(0.2)), 1)(0)),
                       std_logic(to_unsigned(boolean'pos(rnd.bool(0.2)), 1)(0)), '0');
             end loop;
@@ -264,7 +272,7 @@ begin
             end if;
             rr := '0';
             if rnd.bool(0.005) then rr := '1'; n_rst_mid := n_rst_mid + 1; end if;
-            cycle(w, rnd.slv(1)(0), rnd.slv(1)(0), rnd.slv(1)(0), rnd.slv(1)(0), rnd.slv(1)(0),
+            cycle(w, rnd.slv(1)(0), rnd_bit(0.1), rnd.slv(1)(0),          -- irq rare: keep branches visible
                   std_logic(to_unsigned(boolean'pos(rnd.bool(0.15)), 1)(0)),
                   std_logic(to_unsigned(boolean'pos(rnd.bool(0.15)), 1)(0)), rr);
         end loop;
@@ -284,12 +292,12 @@ begin
         if G_INJECT then
             quiet(x"008000EF");                       -- jal now in E
             tb_expect_errors(1, "E1: wrong PCsrc prediction must be caught");
-            cycle(x"00000013", '0', '0', '0', '0', '1', '0', '0', '0', corrupt_pc => true);
+            cycle(x"00000013", '0', '0', '1', '0', '0', '0', corrupt_pc => true);
             tb_end_expect;
             quiet(x"0020A423");
             quiet(x"00000013");                       -- store now in M
             tb_expect_errors(1, "E2: wrong Mem_Write prediction must be caught");
-            cycle(x"00000013", '0', '0', '0', '0', '1', '0', '0', '0', corrupt_mw => true);
+            cycle(x"00000013", '0', '0', '1', '0', '0', '0', corrupt_mw => true);
             tb_end_expect;
         end if;
 
