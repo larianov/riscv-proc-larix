@@ -15,6 +15,8 @@ entity core is
         OUT_OF_MEMORY_DATA : in  std_logic_vector(31 downto 0);
         WD                 : out std_logic_vector(31 downto 0);
         WE                 : out std_Logic_vector(3 downto 0);
+        mtip_ALARM         : in  std_logic;
+        msip_IRQ_SOFT      : in  std_logic;
         DefineRead_M       : out std_logic
     );
 end entity core;
@@ -32,8 +34,6 @@ architecture RTL of core is
     signal temp_res    : std_logic_vector(31 downto 0) := (others => '0');
     signal READDATA    : std_logic_vector(31 downto 0);
     signal JalrReg     : std_logic;
-    signal MIE         : std_logic;
-    signal MEIE        : std_logic;
     signal TRAP        : std_logic;
     signal instr_D     : std_Logic_vector(31 downto 0);
     signal CSRop       : std_logic_vector(1 downto 0);
@@ -45,74 +45,74 @@ architecture RTL of core is
     signal FlushM_C    : std_logic;
     signal REZW        : std_logic_vector(31 downto 0);
     signal funct3W     : std_logic_vector(2 downto 0);
+    signal Fin_Irq     : STD_LOGIC;
     signal DefineRead  : std_logic;
-    
 begin
     DataPath_inst : entity work.DataPath
         port map(
-            clk          => clk,
-            rst          => rst,
-            PC_Src       => PC_src,
-            ImmSrc       => ImmSrc,
-            instr        => instr,
-            AluSrcB      => BSrc,
-            AluSRCA      => ASrc,
-            alu_control  => alu_control,
-            RegWrite     => RegWrite,
-            Zero         => Zero,
-            REZ          => temp_res,
-            PC           => PC,
-            ReadData     => ReadData,
-            Result_Src   => Result_Src,
-            WD           => WD_Temp,
-            JalrReg      => JalrReg,
-            TRAP         => TRAP,
-            CSRwrite     => CSRwrite,
-            CSRop        => CSRop,
-            MIE          => MIE,
-            MEIE         => MEIE,
-            MRET         => MRET,
-            irq          => irq,
-            instrD_DATAP => instr_D,
-            funct3M      => funct3M,
-            FlushE_C     => FlushE,
-            ValidE       => ValidE,
-            FlushM_C     => FlushM_C,
-            PC_OLD       => PC_OLD,
-            rezW         => REZW,
-            funct3W      => funct3W,
-            DefineRead   => DefineRead,
-            DefineRead_M => DefineRead_M
+            clk           => clk,
+            rst           => rst,
+            PC_Src        => PC_src,
+            ImmSrc        => ImmSrc,
+            instr         => instr,
+            AluSrcB       => BSrc,
+            AluSRCA       => ASrc,
+            alu_control   => alu_control,
+            RegWrite      => RegWrite,
+            Zero          => Zero,
+            REZ           => temp_res,
+            PC            => PC,
+            ReadData      => ReadData,
+            Result_Src    => Result_Src,
+            WD            => WD_Temp,
+            JalrReg       => JalrReg,
+            TRAP          => TRAP,
+            CSRwrite      => CSRwrite,
+            CSRop         => CSRop,
+            MRET          => MRET,
+            irq_ext       => irq,
+            instrD_DATAP  => instr_D,
+            funct3M       => funct3M,
+            FlushE_C      => FlushE,
+            ValidE        => ValidE,
+            FlushM_C      => FlushM_C,
+            PC_OLD        => PC_OLD,
+            rezW          => REZW,
+            funct3W       => funct3W,
+            mtip_ALARM    => mtip_ALARM,
+            msip_IRQ_SOFT => msip_IRQ_SOFT,
+            Fin_Irq       => Fin_Irq,
+            DefineRead    => DefineRead,
+            DefineRead_M  => DefineRead_M
         );
 
     controlblock_inst : entity work.controlblock
         port map(
-            clk         => clk,
-            rst         => rst,
-            instrD      => instr_D,
-            zero        => zero,
-            Illegal     => Illegal,
-            RegWrite    => RegWrite,
-            ASrc        => ASrc,
-            BSrc        => BSrc,
-            ImmSrc      => ImmSrc,
-            alu_control => alu_control,
-            PCsrc       => PC_src,
-            Result_Src  => Result_Src,
-            Mem_Write   => Mem_Write,
-            JalrReg     => JalrReg,
-            irq         => irq,
-            MIE         => MIE,
-            MEIE        => MEIE,
-            TRAP        => TRAP,
-            CSRop       => CSRop,
-            CSWrite     => CSRwrite,
-            MRET        => MRET,
-            FlushE      => FlushE,
-            ValidE      => ValidE,
-            FlushM      => FlushM_C,
-            DefineRead  => DefineRead
+            clk          => clk,
+            rst          => rst,
+            instrD       => instr_D,
+            zero         => zero,
+            Illegal      => Illegal,
+            RegWrite     => RegWrite,
+            ASrc         => ASrc,
+            BSrc         => BSrc,
+            ImmSrc       => ImmSrc,
+            alu_control  => alu_control,
+            PCsrc        => PC_src,
+            Result_Src   => Result_Src,
+            Mem_Write    => Mem_Write,
+            JalrReg      => JalrReg,
+            irq_From_Csr => Fin_Irq,
+            TRAP         => TRAP,
+            CSRop        => CSRop,
+            CSWrite      => CSRwrite,
+            MRET         => MRET,
+            FlushE       => FlushE,
+            ValidE       => ValidE,
+            FlushM       => FlushM_C,
+            DefineRead   => DefineRead
         );
+
     WriteBlock_inst : entity work.WriteBlock
         port map(
             rd2         => WD_Temp,

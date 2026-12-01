@@ -4,14 +4,22 @@
 -- Spec: README "CSRs and interrupts".
 --   F1 reset (synchronous): every CSR 0
 --   F2 CSR_RES = current (old) value of CSR CSRnum, combinational:
---        mstatus 0x300 bit 3 MIE, bit 7 MPIE | mie 0x304 bit 11 MEIE | mtvec 0x305, mepc 0x341,
---        mcause 0x342 all 32 bits | mip 0x344 bit 11 = irq input | any other number reads 0
+--        mstatus 0x300 bit 3 MIE, bit 7 MPIE | mie 0x304 bit 11 MEIE, bit 7 MTIE, bit 3 MSIE |
+--        mtvec 0x305, mepc 0x341, mcause 0x342 all 32 bits |
+--        mip 0x344 bit 11 = irq_ext, bit 7 = mtip_ALARM, bit 3 = msip_IRQ_SOFT inputs |
+--        any other number reads 0
 --   F3 CSRwrite on the edge: op 01 write, 10 set (old or w), 11 clear (old and not w); only the
 --      implemented bits change; mip and unknown CSRs ignore writes
---   F4 TRAP on the edge: mepc <- mepc_ret_addr_in, mcause <- 0x8000_000B, MPIE <- MIE, MIE <- 0;
+--   F4 TRAP on the edge: mepc <- mepc_ret_addr_in, MPIE <- MIE, MIE <- 0, mcause <- the
+--      highest-priority pending and enabled interrupt (RISC-V privileged spec order
+--      MEI > MSI > MTI): 0x8000_000B external, 0x8000_0003 software, 0x8000_0007 timer;
 --      the trapped instruction is cancelled, so a CSR write in the same cycle is dropped
 --   F5 MRET on the edge: MIE <- MPIE, MPIE <- 1; TRAP wins over MRET
---   F6 outputs MIE, MEIE, mtvec_handler_addr, mepc_ret_addr_out always show the CSR state
+--   F6 outputs mtvec_handler_addr, mepc_ret_addr_out always show the CSR state
+--   F7 Fin_Irq (combinational) = mstatus.MIE and ((MEIE and irq_ext) or (MTIE and mtip_ALARM)
+--      or (MSIE and msip_IRQ_SOFT))
+-- Open question: mcause after a TRAP with no pending+enabled interrupt (the core never does
+-- that: TRAP = Fin_Irq and ValidE). Not specified, so mcause is not checked until rewritten.
 -- Not generated: CSROp 00 with CSRwrite = 1 and MRET together with CSRwrite (ControlUnit
 -- never produces them; the README does not define them).
 --
@@ -57,10 +65,10 @@ architecture sim of csrblock_tb is
     signal w_DATA   : word_t := (others => '0');
     signal mepc_in  : word_t := (others => '0');
     signal mtvec_o, mepc_o, res : word_t;
-    signal TRAP, CSRwrite, MRET, irq : std_logic := '0';
+    signal TRAP, CSRwrite, MRET, irq, mtip, msip : std_logic := '0';
     signal CSROp    : std_logic_vector(1 downto 0) := OP_W;
     signal CSRnum   : csr_t := (others => '0');
-    signal MIE, MEIE : std_logic;
+    signal Fin_Irq  : std_logic;
 
     shared variable rnd : tb_rand_t;
 begin
@@ -70,38 +78,51 @@ begin
     dut : entity work.CSRblock
         port map(clk => clk, rst => rst, w_DATA => w_DATA, mtvec_handler_addr => mtvec_o,
                  mepc_ret_addr_in => mepc_in, mepc_ret_addr_out => mepc_o, TRAP => TRAP,
-                 CSRwrite => CSRwrite, CSROp => CSROp, CSRnum => CSRnum, irq => irq,
-                 MIE => MIE, MEIE => MEIE, MRET => MRET, CSR_RES => res);
+                 CSRwrite => CSRwrite, CSROp => CSROp, CSRnum => CSRnum, irq_ext => irq,
+                 MRET => MRET, Fin_Irq => Fin_Irq, mtip_ALARM => mtip, msip_IRQ_SOFT => msip,
+                 CSR_RES => res);
 
     stimulus : process
         -- shadow state
-        variable s_mie, s_mpie, s_meie : std_logic := '0';
+        variable s_mie, s_mpie, s_meie, s_mtie, s_msie : std_logic := '0';
+        variable mc_known : boolean := true;          -- false after a trap with no cause (open question)
         variable s_mtvec, s_mepc, s_mcause : word_t := (others => '0');
         variable known : boolean := false;            -- false until the first reset
         type hit_t is record
-            write, set, clr, trap, mret, trap_over_mret, trap_over_write, rst_mid, unknown_wr : natural;
+            write, set, clr, trap, mret, trap_over_mret, trap_over_write, rst_mid, unknown_wr,
+            cause_e, cause_s, cause_t, cause_none, fin1 : natural;
         end record;
         variable hits : hit_t := (others => 0);
 
-        impure function model_read(num : csr_t; irq_v : std_logic) return word_t is
+        impure function model_read(num : csr_t; irq_v, tip_v, sip_v : std_logic) return word_t is
             variable v : word_t := (others => '0');
         begin
             case num is
                 when MSTATUS => v(3) := s_mie; v(7) := s_mpie;
-                when MIE_CSR => v(11) := s_meie;
+                when MIE_CSR => v(11) := s_meie; v(7) := s_mtie; v(3) := s_msie;
                 when MTVEC   => v := s_mtvec;
                 when MEPC    => v := s_mepc;
                 when MCAUSE  => v := s_mcause;
-                when MIP     => v(11) := irq_v;
+                when MIP     => v(11) := irq_v; v(7) := tip_v; v(3) := sip_v;
                 when others  => null;
             end case;
             return v;
         end function;
 
+        -- F7: interrupt pending and enabled
+        impure function model_fin(irq_v, tip_v, sip_v : std_logic) return std_logic is
+        begin
+            return s_mie and ((s_meie and irq_v) or (s_mtie and tip_v) or (s_msie and sip_v));
+        end function;
+
+        procedure check_res(num : csr_t; exp : word_t; msg : string) is
+        begin
+            if num = MCAUSE and not mc_known then return; end if;
+            tb_check_equal(res, exp, msg);
+        end procedure;
+
         procedure check_outputs(msg : string) is
         begin
-            tb_check_equal(MIE, s_mie, msg & ": MIE output");
-            tb_check_equal(MEIE, s_meie, msg & ": MEIE output");
             tb_check_equal(mtvec_o, s_mtvec, msg & ": mtvec output");
             tb_check_equal(mepc_o, s_mepc, msg & ": mepc output");
         end procedure;
@@ -109,28 +130,42 @@ begin
         -- one clock cycle with the given inputs
         procedure cycle(num : csr_t; wr : std_logic; op : std_logic_vector(1 downto 0); d : word_t;
                         trap_i, mret_i, irq_i, rst_i : std_logic; pc : word_t;
-                        corrupt : boolean := false) is
+                        corrupt : boolean := false; tip_i, sip_i : std_logic := '0') is
             variable old : word_t;
             variable nv  : word_t;
         begin
             wait until falling_edge(clk);
             CSRnum <= num; CSRwrite <= wr; CSROp <= op; w_DATA <= d;
             TRAP <= trap_i; MRET <= mret_i; irq <= irq_i; rst <= rst_i; mepc_in <= pc;
+            mtip <= tip_i; msip <= sip_i;
             wait for C_TCO;
             if known then
-                old := model_read(num, irq_i);
+                old := model_read(num, irq_i, tip_i, sip_i);
                 if corrupt then old := not old; end if;
-                tb_check_equal(res, old, "CSR_RES of " & to_str(num));
+                check_res(num, old, "CSR_RES of " & to_str(num));
+                tb_check_equal(Fin_Irq, model_fin(irq_i, tip_i, sip_i), "Fin_Irq before edge, mip=" &
+                               to_str(irq_i) & to_str(tip_i) & to_str(sip_i));
+                if model_fin(irq_i, tip_i, sip_i) = '1' then hits.fin1 := hits.fin1 + 1; end if;
             end if;
             wait until rising_edge(clk);
             -- model update, in the README's priority order
             if rst_i = '1' then
                 if known then hits.rst_mid := hits.rst_mid + 1; end if;
-                s_mie := '0'; s_mpie := '0'; s_meie := '0';
+                s_mie := '0'; s_mpie := '0'; s_meie := '0'; s_mtie := '0'; s_msie := '0';
                 s_mtvec := (others => '0'); s_mepc := (others => '0'); s_mcause := (others => '0');
-                known := true;
+                known := true; mc_known := true;
             elsif trap_i = '1' then
-                s_mpie := s_mie; s_mie := '0'; s_mcause := x"8000000B"; s_mepc := pc;
+                -- cause from the state before the edge (spec priority MEI > MSI > MTI)
+                if s_meie = '1' and irq_i = '1' then
+                    s_mcause := x"8000000B"; hits.cause_e := hits.cause_e + 1; mc_known := true;
+                elsif s_msie = '1' and sip_i = '1' then
+                    s_mcause := x"80000003"; hits.cause_s := hits.cause_s + 1; mc_known := true;
+                elsif s_mtie = '1' and tip_i = '1' then
+                    s_mcause := x"80000007"; hits.cause_t := hits.cause_t + 1; mc_known := true;
+                else
+                    mc_known := false; hits.cause_none := hits.cause_none + 1;
+                end if;
+                s_mpie := s_mie; s_mie := '0'; s_mepc := pc;
                 hits.trap := hits.trap + 1;
                 if mret_i = '1' then hits.trap_over_mret := hits.trap_over_mret + 1; end if;
                 if wr = '1' then hits.trap_over_write := hits.trap_over_write + 1; end if;
@@ -138,7 +173,7 @@ begin
                 s_mie := s_mpie; s_mpie := '1';
                 hits.mret := hits.mret + 1;
             elsif wr = '1' then
-                old := model_read(num, irq_i);
+                old := model_read(num, irq_i, tip_i, sip_i);
                 case op is
                     when OP_W => nv := d; hits.write := hits.write + 1;
                     when OP_S => nv := old or d; hits.set := hits.set + 1;
@@ -146,10 +181,11 @@ begin
                 end case;
                 case num is
                     when MSTATUS => s_mie := nv(3); s_mpie := nv(7);
-                    when MIE_CSR => s_meie := nv(11);
+                    when MIE_CSR => s_meie := nv(11); s_mtie := nv(7); s_msie := nv(3);
                     when MTVEC   => s_mtvec := nv;
                     when MEPC    => s_mepc := nv;
                     when MCAUSE  => s_mcause := nv;
+                                    if op = OP_W then mc_known := true; end if;   -- set/clear of unknown stays unknown
                     when others  => hits.unknown_wr := hits.unknown_wr + 1;   -- mip / unknown: ignored
                 end case;
             end if;
@@ -159,7 +195,8 @@ begin
                 CSRwrite <= '0'; TRAP <= '0'; MRET <= '0'; rst <= '0';
                 CSRnum <= num;
                 wait for C_TCO;
-                tb_check_equal(res, model_read(num, irq_i), "CSR_RES of " & to_str(num) & " after edge");
+                check_res(num, model_read(num, irq_i, tip_i, sip_i), "CSR_RES of " & to_str(num) & " after edge");
+                tb_check_equal(Fin_Irq, model_fin(irq_i, tip_i, sip_i), "Fin_Irq after edge");
             end if;
         end procedure;
 
@@ -168,9 +205,9 @@ begin
         begin
             cycle(num, '1', op, d, '0', '0', '0', '0', x"00000000");
         end procedure;
-        procedure rd(num : csr_t; irq_i : std_logic := '0') is
+        procedure rd(num : csr_t; irq_i, tip_i, sip_i : std_logic := '0') is
         begin
-            cycle(num, '0', OP_W, x"FFFFFFFF", '0', '0', irq_i, '0', x"00000000");
+            cycle(num, '0', OP_W, x"FFFFFFFF", '0', '0', irq_i, '0', x"00000000", tip_i => tip_i, sip_i => sip_i);
         end procedure;
         procedure trap_at(pc : word_t) is
         begin
@@ -206,10 +243,12 @@ begin
             csr(CSRS(i), OP_S, x"12345678");
         end loop;
 
-        tb_info("T3: mip follows irq and is read only");
-        rd(MIP, '1');
-        rd(MIP, '0');
-        cycle(MIP, '1', OP_W, x"FFFFFFFF", '0', '0', '1', '0', x"00000000");
+        tb_info("T3: mip follows irq_ext / mtip_ALARM / msip_IRQ_SOFT and is read only");
+        for k in 0 to 7 loop
+            rd(MIP, to_unsigned(k, 3)(2), to_unsigned(k, 3)(1), to_unsigned(k, 3)(0));
+        end loop;
+        cycle(MIP, '1', OP_W, x"FFFFFFFF", '0', '0', '1', '0', x"00000000", tip_i => '1', sip_i => '1');
+        cycle(MIP, '1', OP_C, x"FFFFFFFF", '0', '0', '1', '0', x"00000000", tip_i => '1', sip_i => '1');
 
         tb_info("T4: trap and mret");
         csr(MTVEC, OP_W, x"00001100");
@@ -226,7 +265,25 @@ begin
         cycle(MEPC, '1', OP_W, x"11111111", '1', '1', '1', '0', x"80000080");
         cycle(MCAUSE, '1', OP_W, x"22222222", '1', '0', '1', '0', x"80000084");
 
-        tb_info("T6: random cycles");
+        tb_info("T6: every mstatus.MIE x mie(MEIE,MTIE,MSIE) x mip(ext,timer,soft): Fin_Irq, trap cause");
+        for st in 0 to 1 loop
+            for en in 0 to 7 loop
+                for pend in 0 to 7 loop
+                    csr(MIE_CSR, OP_W, x"00000" & to_unsigned(en, 3)(2) & "000" & to_unsigned(en, 3)(1) &
+                                       "000" & to_unsigned(en, 3)(0) & "000");
+                    csr(MSTATUS, OP_W, x"0000000" & to_unsigned(st, 1)(0) & "000");
+                    rd(MSTATUS, to_unsigned(pend, 3)(2), to_unsigned(pend, 3)(1), to_unsigned(pend, 3)(0));
+                    if model_fin(to_unsigned(pend, 3)(2), to_unsigned(pend, 3)(1), to_unsigned(pend, 3)(0)) = '1' then
+                        -- what the core does next: trap, then read mcause in the handler
+                        cycle(MSTATUS, '0', OP_W, x"00000000", '1', '0', to_unsigned(pend, 3)(2), '0',
+                              x"80000100", tip_i => to_unsigned(pend, 3)(1), sip_i => to_unsigned(pend, 3)(0));
+                        rd(MCAUSE, to_unsigned(pend, 3)(2), to_unsigned(pend, 3)(1), to_unsigned(pend, 3)(0));
+                    end if;
+                end loop;
+            end loop;
+        end loop;
+
+        tb_info("T7: random cycles");
         tb_set_verbose(false);
         for k in 1 to G_N_RAND loop
             num := CSRS(rnd.int_skewed(0, CSRS'length - 1));
@@ -239,13 +296,17 @@ begin
             d := rnd.slv(32);
             if rnd.bool(0.2) then d := x"00000888"; end if;     -- the implemented status bits
             if rnd.bool(0.05) then
-                cycle(num, rnd.slv(1)(0), op, d, '1', rnd.slv(1)(0), rnd.slv(1)(0), '0', rnd.slv(32));
+                cycle(num, rnd.slv(1)(0), op, d, '1', rnd.slv(1)(0), rnd.slv(1)(0), '0', rnd.slv(32),
+                      tip_i => rnd.slv(1)(0), sip_i => rnd.slv(1)(0));
             elsif rnd.bool(0.05) then
-                cycle(num, '0', op, d, '0', '1', rnd.slv(1)(0), '0', rnd.slv(32));
+                cycle(num, '0', op, d, '0', '1', rnd.slv(1)(0), '0', rnd.slv(32),
+                      tip_i => rnd.slv(1)(0), sip_i => rnd.slv(1)(0));
             elsif rnd.bool(0.005) then
-                cycle(num, rnd.slv(1)(0), op, d, rnd.slv(1)(0), rnd.slv(1)(0), rnd.slv(1)(0), '1', rnd.slv(32));
+                cycle(num, rnd.slv(1)(0), op, d, rnd.slv(1)(0), rnd.slv(1)(0), rnd.slv(1)(0), '1', rnd.slv(32),
+                      tip_i => rnd.slv(1)(0), sip_i => rnd.slv(1)(0));
             else
-                cycle(num, rnd.slv(1)(0), op, d, '0', '0', rnd.slv(1)(0), '0', rnd.slv(32));
+                cycle(num, rnd.slv(1)(0), op, d, '0', '0', rnd.slv(1)(0), '0', rnd.slv(32),
+                      tip_i => rnd.slv(1)(0), sip_i => rnd.slv(1)(0));
             end if;
         end loop;
         tb_set_verbose(true);
@@ -254,10 +315,14 @@ begin
                 integer'image(hits.clr) & " trap=" & integer'image(hits.trap) & " mret=" & integer'image(hits.mret) &
                 " trap>mret=" & integer'image(hits.trap_over_mret) & " trap>write=" &
                 integer'image(hits.trap_over_write) & " reset mid-run=" & integer'image(hits.rst_mid) &
-                " ignored writes=" & integer'image(hits.unknown_wr));
+                " ignored writes=" & integer'image(hits.unknown_wr) & " cause ext/soft/timer/none=" &
+                integer'image(hits.cause_e) & "/" & integer'image(hits.cause_s) & "/" &
+                integer'image(hits.cause_t) & "/" & integer'image(hits.cause_none) &
+                " Fin_Irq=1 cycles=" & integer'image(hits.fin1));
         tb_check(hits.write > 0 and hits.set > 0 and hits.clr > 0 and hits.trap > 0 and hits.mret > 0 and
                  hits.trap_over_mret > 0 and hits.trap_over_write > 0 and hits.rst_mid > 0 and
-                 hits.unknown_wr > 0, "coverage: a required case was never hit");
+                 hits.unknown_wr > 0 and hits.cause_e > 0 and hits.cause_s > 0 and hits.cause_t > 0 and
+                 hits.fin1 > 0, "coverage: a required case was never hit");
 
         if G_INJECT then
             tb_expect_errors(1, "E1: wrong CSR prediction must be caught");

@@ -6,6 +6,9 @@
 #   SEEDS="1 2 3" ./run.sh       seeds for testbenches with a G_SEED generic (default "1 2 3")
 #   WALL=600 ./run.sh            wall-clock limit per run in seconds (default 300)
 #
+# A testbench may list generic variants in a comment line "-- RUN_VARIANTS: -gA=1 -gA=2 ...";
+# each variant is run with every seed.
+#
 # A run is PASS only if all three hold: exit code 0, the "TEST PASSED" marker printed by
 # tb_finish (tb_pkg.vhd), and no "[ERROR]" line. Silence is not success: a crash, an early stop
 # or a hang has no marker and is a FAIL.
@@ -24,7 +27,7 @@ WALL=${WALL:-300}
 TIMEOUT=""
 command -v timeout > /dev/null 2>&1 && TIMEOUT="timeout $WALL"
 
-RTL="core/flopenrc core/HazardController core/datapath/MuxHazardForwarding core/control/ControlUnit core/datapath/ImmGen core/datapath/PCPlus4 core/datapath/PCTarget core/datapath/MuxJalr core/datapath/ZeroGen core/datapath/Pc_mux core/datapath/alu core/datapath/alu_mux core/datapath/SrcAMux core/datapath/pc core/datapath/riscvregfile core/control/controlblock core/datapath/result_mux core/datapath/CSRblock core/datapath/DataPath core/WriteBlock core/ReadBlock core/core unifiedmem bootrom MMIO interselmux ReadDatamux RdselReg cpu"
+RTL="core/flopenrc core/HazardController core/datapath/MuxHazardForwarding core/control/ControlUnit core/datapath/ImmGen core/datapath/PCPlus4 core/datapath/PCTarget core/datapath/MuxJalr core/datapath/ZeroGen core/datapath/Pc_mux core/datapath/alu core/datapath/alu_mux core/datapath/SrcAMux core/datapath/pc core/datapath/riscvregfile core/control/controlblock core/datapath/result_mux core/datapath/CSRblock core/datapath/DataPath core/WriteBlock core/ReadBlock core/core unifiedmem bootrom MMIO Clint interselmux ReadDatamux RdselReg cpu"
 
 # 1) the RTL must be valid VHDL-93 (std_logic_textio needs -fsynopsys in 93 mode)
 mkdir "$W/v93"
@@ -60,8 +63,13 @@ for tb in $tests; do
     fi
     seeds=-
     grep -qi 'G_SEED' "$tb.vhd" && seeds=$SEEDS
+    variants=$(sed -n 's/^-- RUN_VARIANTS:\(.*\)$/\1/p' "$tb.vhd" | head -1)
+    [ -z "$variants" ] && variants=-
+    for v in $variants; do
     for s in $seeds; do
-        if [ "$s" = - ]; then label=$tb; gen=""; else label="$tb seed=$s"; gen="-gG_SEED=$s"; fi
+        label=$tb; gen=""
+        [ "$v" = - ] || { label="$label ${v#-g}"; gen="$v"; }
+        [ "$s" = - ] || { label="$label seed=$s"; gen="$gen -gG_SEED=$s"; }
         printf '%-34s ' "$label"
         # shellcheck disable=SC2086
         $TIMEOUT ghdl -r --std=08 --workdir="$W" "$tb" $gen --ieee-asserts=disable-at-0 > "$W/log" 2>&1
@@ -78,6 +86,7 @@ for tb in $tests; do
             grep -E '^\[(ERROR|EXPCT|DONE )\]|error|failure' "$W/log" | head -20
             fail=1
         fi
+    done
     done
 done
 

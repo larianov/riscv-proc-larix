@@ -4,7 +4,7 @@
 -- Spec: README "Boot and memory map" + "Top level" table.
 --   F1 data address decode (RDsel / write enable):
 --        ROM   0x0000_1000..0x0000_1FFF  001  none (read only)
---        CLINT 0x0200_0000..0x0200_FFFF  100  We_4 = any MemWrite bit
+--        CLINT 0x0200_0000..0x0200_FFFF  100  We3_4 = MemWrite (byte lanes)
 --        PLIC  0x0C00_0000..0x0FFF_FFFF  011  We_3 = any MemWrite bit
 --        UART  0x1000_0000..0x1000_00FF  010  WE3_2 = MemWrite (byte lanes)
 --        GPIO  0x1000_1000               101  We_5 = any MemWrite bit
@@ -75,7 +75,8 @@ architecture sim of mmio_tb is
     signal MemWrite         : std_logic_vector(3 downto 0) := "0000";
     signal PC, addr         : word_t := (others => '0');
     signal WE3M_1, WE3_2    : std_logic_vector(3 downto 0);
-    signal We_3, We_4, We_5 : std_logic;
+    signal We_3, We_5       : std_logic;
+    signal We3_4            : std_logic_vector(3 downto 0);
     signal RDsel            : std_logic_vector(2 downto 0);
     signal intersel         : std_logic_vector(1 downto 0);
     signal instr_R, ReadData : word_t;
@@ -91,7 +92,7 @@ begin
 
     dut : entity work.MMIO
         port map(MemWrite => MemWrite, PC => PC, address => addr, WE3M_1 => WE3M_1, WE3_2 => WE3_2,
-                 We_3 => We_3, We_4 => We_4, We_5 => We_5, RDsel => RDsel, intersel => intersel);
+                 We_3 => We_3, We3_4 => We3_4, We_5 => We_5, RDsel => RDsel, intersel => intersel);
     imux : entity work.interselmux
         port map(instr_boot => I_BOOT, instr_ram => I_RAM, S => intersel, instr_R => instr_R);
     rmux : entity work.ReadDatamux
@@ -112,8 +113,8 @@ begin
             variable any   : std_logic := '0';
             variable e_sel : std_logic_vector(2 downto 0);
             variable e_dat : word_t;
-            variable e_ram, e_uart : std_logic_vector(3 downto 0) := "0000";
-            variable e3, e4, e5 : std_logic := '0';
+            variable e_ram, e_uart, e_clint : std_logic_vector(3 downto 0) := "0000";
+            variable e3, e5 : std_logic := '0';
         begin
             if mw /= "0000" then any := '1'; end if;
             case r is
@@ -121,7 +122,7 @@ begin
                 when R_ROM   => e_sel := "001"; e_dat := D_ROM;
                 when R_UART  => e_sel := "010"; e_dat := D_UART;  e_uart := mw;
                 when R_PLIC  => e_sel := "011"; e_dat := D_PLIC;  e3 := any;
-                when R_CLINT => e_sel := "100"; e_dat := D_CLINT; e4 := any;
+                when R_CLINT => e_sel := "100"; e_dat := D_CLINT; e_clint := mw;
                 when R_GPIO  => e_sel := "101"; e_dat := D_GPIO;  e5 := any;
                 when R_NONE  => e_sel := "101"; e_dat := D_GPIO;
             end case;
@@ -135,7 +136,7 @@ begin
             tb_check_equal(WE3M_1, e_ram, "WE3M_1 at " & to_str(a) & " MemWrite=" & to_str(mw));
             tb_check_equal(WE3_2, e_uart, "WE3_2 at " & to_str(a) & " MemWrite=" & to_str(mw));
             tb_check_equal(We_3, e3, "We_3 (PLIC) at " & to_str(a) & " MemWrite=" & to_str(mw));
-            tb_check_equal(We_4, e4, "We_4 (CLINT) at " & to_str(a) & " MemWrite=" & to_str(mw));
+            tb_check_equal(We3_4, e_clint, "We3_4 (CLINT) at " & to_str(a) & " MemWrite=" & to_str(mw));
             tb_check_equal(We_5, e5, "We_5 (GPIO) at " & to_str(a) & " MemWrite=" & to_str(mw));
             hits(r) := hits(r) + 1;
         end procedure;

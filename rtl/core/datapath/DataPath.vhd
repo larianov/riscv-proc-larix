@@ -3,42 +3,44 @@ use ieee.std_logic_1164.all;
 
 entity DataPath is
     port(
-        clk          : in  std_logic;
-        rst          : in  std_logic;
-        PC_Src       : in  std_logic_vector(1 downto 0);
-        ImmSrc       : in  std_logic_vector(2 downto 0);
-        instr        : in  std_logic_vector(31 downto 0);
-        instrD_DATAP : out std_logic_vector(31 downto 0);
-        AluSRCA      :     std_logic_vector(1 downto 0);
-        AluSrcB      : in  std_logic;
-        alu_control  : in  std_logic_vector(3 downto 0);
-        RegWrite     : in  STD_LOGIC;
-        Zero         : out STD_LOGIC;
-        REZ          : out std_logic_vector(31 downto 0);
-        PC           : out std_logic_vector(31 downto 0);
-        PC_OLD       : out std_logic_vector(31 downto 0);
-        ReadData     : in  std_logic_vector(31 downto 0);
-        Result_Src   : in  std_logic_vector(1 downto 0);
-        WD           : out std_logic_vector(31 downto 0);
-        JalrReg      : in  std_logic;
-        TRAP         : in  std_logic;
-        CSRwrite     : in  std_logic;
-        CSRop        : in  std_logic_vector(1 downto 0);
-        MIE          : out std_logic;
-        MEIE         : out std_logic;
-        MRET         : in  std_logic;
-        irq          : in  std_logic;
-        funct3M      : out std_logic_vector(2 downto 0);
-        FlushE_C     : out STD_LOGIC;
-        ValidE       : out std_logic;
-        FlushM_C     : out std_logic;
-        funct3W      : out std_logic_vector(2 downto 0);
-        rezW         : out std_logic_vector(31 downto 0);
-        DefineRead   : in std_logic;
-        DefineRead_M : out std_logic;
+        clk           : in  std_logic;
+        rst           : in  std_logic;
+        PC_Src        : in  std_logic_vector(1 downto 0);
+        ImmSrc        : in  std_logic_vector(2 downto 0);
+        instr         : in  std_logic_vector(31 downto 0);
+        instrD_DATAP  : out std_logic_vector(31 downto 0);
+        AluSRCA       :     std_logic_vector(1 downto 0);
+        AluSrcB       : in  std_logic;
+        alu_control   : in  std_logic_vector(3 downto 0);
+        RegWrite      : in  STD_LOGIC;
+        Zero          : out STD_LOGIC;
+        REZ           : out std_logic_vector(31 downto 0);
+        PC            : out std_logic_vector(31 downto 0);
+        PC_OLD        : out std_logic_vector(31 downto 0);
+        ReadData      : in  std_logic_vector(31 downto 0);
+        Result_Src    : in  std_logic_vector(1 downto 0);
+        WD            : out std_logic_vector(31 downto 0);
+        JalrReg       : in  std_logic;
+        TRAP          : in  std_logic;
+        CSRwrite      : in  std_logic;
+        CSRop         : in  std_logic_vector(1 downto 0);
+        MRET          : in  std_logic;
+        irq_ext       : in  std_logic;
+        funct3M       : out std_logic_vector(2 downto 0);
+        FlushE_C      : out STD_LOGIC;
+        ValidE        : out std_logic;
+        FlushM_C      : out std_logic;
+        funct3W       : out std_logic_vector(2 downto 0);
+        rezW          : out std_logic_vector(31 downto 0);
+        mtip_ALARM    : in  std_logic;
+        msip_IRQ_SOFT : in  std_logic;
+        Fin_Irq       : out STD_LOGIC;
+        DefineRead    : in  std_logic;
+        DefineRead_M  : out std_logic
     );
 end entity DataPath;
-
+  
+  
 architecture RTL of DataPath is
     constant zeros : std_logic_vector(31 downto 0) := (others => '0');
 
@@ -401,10 +403,11 @@ begin
             CSRwrite           => CSRwriteE,
             CSROp              => CsrOpE,
             CSRnum             => instrE(31 downto 20),
-            irq                => irq,
-            MIE                => MIE,
-            MEIE               => MEIE,
+            irq_ext            => irq_ext,
             MRET               => MRET,
+            Fin_Irq            => Fin_Irq,
+            mtip_ALARM         => mtip_ALARM,
+            msip_IRQ_SOFT      => msip_IRQ_SOFT,
             CSR_RES            => CSR_RES
         );
     flopenrc_inst_CSRRESM : entity work.flopenrc
