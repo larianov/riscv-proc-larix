@@ -34,10 +34,13 @@ entity DataPath is
         rezW          : out std_logic_vector(31 downto 0);
         mtip_ALARM    : in  std_logic;
         msip_IRQ_SOFT : in  std_logic;
-        Fin_Irq       : out STD_LOGIC
+        Fin_Irq       : out STD_LOGIC;
+        DefineRead    : in  std_logic;
+        DefineRead_M  : out std_logic
     );
 end entity DataPath;
-
+  
+  
 architecture RTL of DataPath is
     constant zeros : std_logic_vector(31 downto 0) := (others => '0');
 
@@ -99,7 +102,8 @@ architecture RTL of DataPath is
     signal CsrOpE                : std_logic_vector(1 downto 0);
     signal CSR_RES_M             : std_logic_vector(31 downto 0);
     signal CSR_RES_W             : std_logic_vector(31 downto 0);
-
+    signal DefineReadE           : std_logic;
+    
 begin
     MuxHazardForwarding_inst_A : entity work.MuxHazardForwarding
         port map(
@@ -601,6 +605,33 @@ begin
             q   => Result_SrcW
         );
 
+    flopenrc_inst_DefinereadE : entity work.flopenrc
+        generic map(
+            WIDTH => 1
+        )
+        port map(
+            clk => clk,
+            rst => rst,
+            clr => FlushE,
+            en  => '1',
+            d(0)   => DefineRead,
+            q(0)   => DefineReadE
+        );
+
+    flopenrc_inst_DefinereadM : entity work.flopenrc
+        generic map(
+            WIDTH => 1
+        )
+        port map(
+            clk => clk,
+            rst => rst,
+            clr => FlushM,
+            en  => '1',
+            d(0)   => DefineReadE,
+            q(0)   => DefineRead_M
+        );
+    
+    
     result_mux_inst : entity work.result_mux
         port map(
             Result_Src => Result_SrcW,

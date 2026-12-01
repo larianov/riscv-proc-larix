@@ -16,7 +16,8 @@ entity core is
         WD                 : out std_logic_vector(31 downto 0);
         WE                 : out std_Logic_vector(3 downto 0);
         mtip_ALARM         : in  std_logic;
-        msip_IRQ_SOFT      : in  std_logic
+        msip_IRQ_SOFT      : in  std_logic;
+        DefineRead_M       : out std_logic
     );
 end entity core;
 architecture RTL of core is
@@ -45,6 +46,7 @@ architecture RTL of core is
     signal REZW        : std_logic_vector(31 downto 0);
     signal funct3W     : std_logic_vector(2 downto 0);
     signal Fin_Irq     : STD_LOGIC;
+    signal DefineRead  : std_logic;
 begin
     DataPath_inst : entity work.DataPath
         port map(
@@ -79,7 +81,9 @@ begin
             funct3W       => funct3W,
             mtip_ALARM    => mtip_ALARM,
             msip_IRQ_SOFT => msip_IRQ_SOFT,
-            Fin_Irq       => Fin_Irq
+            Fin_Irq       => Fin_Irq,
+            DefineRead    => DefineRead,
+            DefineRead_M  => DefineRead_M
         );
 
     controlblock_inst : entity work.controlblock
@@ -105,8 +109,10 @@ begin
             MRET         => MRET,
             FlushE       => FlushE,
             ValidE       => ValidE,
-            FlushM       => FlushM_C
+            FlushM       => FlushM_C,
+            DefineRead   => DefineRead
         );
+
     WriteBlock_inst : entity work.WriteBlock
         port map(
             rd2         => WD_Temp,
