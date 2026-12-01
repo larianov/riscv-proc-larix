@@ -13,7 +13,8 @@ entity MMIO is
         We_4     : out std_logic;
         We_5     : out std_logic;
         RDsel    : out std_logic_vector(2 downto 0);
-        intersel : out std_logic_vector(1 downto 0)
+        intersel : out std_logic_vector(1 downto 0);
+        DefineRead : in std_logic
     );
 end entity MMIO;
 

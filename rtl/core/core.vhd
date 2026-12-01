@@ -14,7 +14,8 @@ entity core is
         rez                : out std_logic_vector(31 downto 0);
         OUT_OF_MEMORY_DATA : in  std_logic_vector(31 downto 0);
         WD                 : out std_logic_vector(31 downto 0);
-        WE                 : out std_Logic_vector(3 downto 0)
+        WE                 : out std_Logic_vector(3 downto 0);
+        DefineRead_M       : out std_logic
     );
 end entity core;
 architecture RTL of core is
@@ -44,7 +45,7 @@ architecture RTL of core is
     signal FlushM_C    : std_logic;
     signal REZW        : std_logic_vector(31 downto 0);
     signal funct3W     : std_logic_vector(2 downto 0);
-    
+    signal DefineRead  : std_logic;
     
 begin
     DataPath_inst : entity work.DataPath
@@ -79,7 +80,9 @@ begin
             FlushM_C     => FlushM_C,
             PC_OLD       => PC_OLD,
             rezW         => REZW,
-            funct3W      => funct3W
+            funct3W      => funct3W,
+            DefineRead   => DefineRead,
+            DefineRead_M => DefineRead_M
         );
 
     controlblock_inst : entity work.controlblock
@@ -107,7 +110,8 @@ begin
             MRET        => MRET,
             FlushE      => FlushE,
             ValidE      => ValidE,
-            FlushM      => FlushM_C
+            FlushM      => FlushM_C,
+            DefineRead  => DefineRead
         );
     WriteBlock_inst : entity work.WriteBlock
         port map(

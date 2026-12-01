@@ -27,7 +27,8 @@ entity controlblock is
         JalrReg     : out std_logic;
         FlushE      : in  std_logic;
         ValidE      : in  STD_LOGIC;
-        FlushM      : in  std_logic
+        FlushM      : in  std_logic;
+        DefineRead  : OUT STD_LOGIC
     );
 end entity controlblock;
 
@@ -67,7 +68,8 @@ begin
             rs1         => instrd(19 downto 15),
             MRET        => MRET_R,
             CSRwrite    => CSWrite,
-            CSRop       => CSRop
+            CSRop       => CSRop,
+            DefineRead  => DefineRead
         );
 
     flopenrc_inst_MemWriteE : entity work.flopenrc

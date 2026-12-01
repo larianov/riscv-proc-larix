@@ -21,7 +21,8 @@ entity ControlUnit is
         CSRop       : out std_logic_vector(1 downto 0);
         MRET        : out std_logic;
         JalrReg     : out std_logic;
-        Jump        : out std_logic
+        Jump        : out std_logic;
+        DefineRead  : out std_logic
     );
 end entity ControlUnit;
 
@@ -41,6 +42,7 @@ begin
         Mem_Write   <= '0';
         Result_Src  <= (others => '0');
         alu_control <= (others => '0');
+        DefineRead  <= '0';
         CSRwrite    <= '0';
         CSRop       <= (others => '0');
         if opcode = "0110011" then      -- R
@@ -182,6 +184,7 @@ begin
                 ImmSrc      <= "000";   
                 BSrc        <= '1';
                 alu_control <= "0000";
+                DefineRead  <= '1';
                 Result_Src  <= "01";    
             else
                 Illegal <= '1';

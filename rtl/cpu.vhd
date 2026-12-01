@@ -8,7 +8,9 @@ entity cpu is
         rst     : in  std_logic;
         Illegal : out std_logic;
         irq     : in  std_logic;
-        RezOUT  : out std_logic_vector(31 downto 0)
+        RezOUT  : out std_logic_vector(31 downto 0);
+        tx      : out std_logic;
+        rx      : in std_logic;
     );
 end entity cpu;
 
@@ -28,6 +30,8 @@ architecture RTL of cpu is
     signal MEMRAM       : std_logic_vector(31 downto 0);
     signal MEMROM       : std_logic_vector(31 downto 0);
     signal RDsel_To_Mux : std_logic_vector(2 downto 0);
+    signal DefineRead   : std_logic;
+    signal MEMUART      : std_logic_vector(31 downto 0);
     
 begin
     unifiedmem_inst : entity work.unifiedmem
@@ -68,20 +72,22 @@ begin
             OUT_OF_MEMORY_DATA => ReadData,
             WD                 => WD,
             WE                 => WE,
-            irq                => irq
+            irq                => irq,
+            DefineRead_M       => DefineRead
         );
     MMIO_inst : entity work.MMIO
         port map(
-            MemWrite => WE,
-            PC       => PC_FOR_MMIO,
-            address  => rez,
-            WE3M_1   => WE3M_1,
-            WE3_2    => open,
-            We_3     => open,
-            We_4     => open,
-            We_5     => open,
-            RDsel    => RDsel,
-            intersel => intersel
+            MemWrite   => WE,
+            PC         => PC_FOR_MMIO,
+            address    => rez,
+            WE3M_1     => WE3M_1,
+            WE3_2      => open,
+            We_3       => open,
+            We_4       => open,
+            We_5       => open,
+            RDsel      => RDsel,
+            intersel   => intersel,
+            DefineRead => DefineRead
         );
     interselmux_inst : entity work.interselmux
         port map(
@@ -102,11 +108,33 @@ begin
             S        => RDsel_To_Mux,
             MEMRAM   => MEMRAM,
             MEMROM   => MEMROM,
-            UART     => (others => '0'),
+            UART     => MEMUART,
             PLIC     => (others => '0'),
             CLINT    => (others => '0'),
             GPIO     => (others => '0'),
             ReadData => ReadData
+        );
+    UartBus_inst : entity work.UartBus
+        generic map(
+            freq              => 40_000_000,
+            baud              => 115_200,
+            amm_data_bits     => 8,
+            amm_stop_bits     => 1,
+            en_pairity        => 0,
+            pairity           => '0',
+            fifo_size         => 16,
+            rx_treshold_level => 1
+        )
+        port map(
+            clk     => clk,
+            rst     => rst,
+            tx      => tx,
+            rx      => rx,
+            WD      => WD,
+            RD      => ,
+            WE      => WE,
+            RE      => RE,
+            address => rez
         );
     RezOUT <= rez;
 end architecture RTL;
