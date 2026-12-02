@@ -3,12 +3,13 @@
 RV32I (without `fence`, `ecall`, `ebreak`) plus machine-mode CSRs, `mret` and three interrupt sources (external
 `irq` pin, CLINT timer and CLINT software interrupt), on a classic
 5-stage pipeline (fetch, decode, execute, memory, write-back) with forwarding, a load-use stall, branches resolved
-in E and precise interrupts. See [Pipeline](#pipeline).
+in E and precise interrupts. A UART (115 200 baud, 8N1, 16-byte FIFOs) is memory-mapped at `0x1000_0000`.
+See [Pipeline](#pipeline).
 
 The previous **single-cycle** version (every instruction in one clock cycle) is archived in
 [`docs/single_cycle/`](docs/single_cycle/README.md): its README and its interactive schematic, as of commit `be9b974`.
 
-Top level (`cpu.vhd`): core, boot ROM, RAM, the CLINT (timer + software interrupt) and the MMIO address decoder. Both memories are **synchronous**
+Top level (`cpu.vhd`): core, boot ROM, RAM, the CLINT (timer + software interrupt), the UART and the MMIO address decoder. Both memories are **synchronous**
 (registered reads, like FPGA block RAM), see [Synchronous memories](#synchronous-memories).
 
 | Port | Dir | Meaning |
@@ -18,6 +19,8 @@ Top level (`cpu.vhd`): core, boot ROM, RAM, the CLINT (timer + software interrup
 | `irq` | in | external interrupt, level-sensitive (see [CSRs and interrupts](#csrs-and-interrupts)) |
 | `Illegal` | out | 1 while the instruction in **D** is not supported (it flows through as a no-op, nothing traps); also 1 for a bubble in D |
 | `RezOUT` | out | ALU result of the instruction in **M** (= data address for loads/stores) |
+| `tx` | out | UART transmit line (idle high), see [UART](#uart-uartbusvhd) |
+| `rx` | in | UART receive line (asynchronous, synchronized inside the UART core) |
 
 ## Interactive schematic: [`docs/cpu.html`](docs/cpu.html)
 
@@ -34,7 +37,7 @@ clone (`xdg-open docs/cpu.html`); GitHub shows only its source.
   taken; plus `irq`/`MIE`/`MEIE` and the PC / data address region (MMIO selects in the `cpu` view). The hazard
   unit outputs (Forward, Stall, Flush) are shown on their wires.
 - **Walkthroughs**: the pipeline, boot, every instruction class, forwarding, load-use stall, branch flush, CSR
-  access, interrupt trap, `mret`, illegal instruction, step by step with an explanation (`←` `→`, ▶ to play).
+  access, UART send / receive, interrupt trap, `mret`, illegal instruction, step by step with an explanation (`←` `→`, ▶ to play).
 - **Click a block**: entity, file, ports with the signal on each, select encodings, the tests that cover it.
   A pipeline-register bar lists its lanes (one `flopenrc` instance each) and the shared clk / rst / clr / en.
   Click a wire: driver and destinations. Double-click `core` to open it. `/` searches blocks and signals.
@@ -61,13 +64,14 @@ model). Preview images: `chromium --headless --screenshot --window-size=3000,180
 
 | Folder       | Content |
 |--------------|---------|
-| `rtl/`       | CPU source (`.vhd`), one entity per file: `cpu.vhd` + memory/MMIO/CLINT at the top |
+| `rtl/`       | CPU source (`.vhd`), one entity per file: `cpu.vhd` + memory/MMIO/CLINT/UartBus at the top |
 | `rtl/core/`  | `core.vhd`, ReadBlock, WriteBlock, HazardController, flopenrc (pipeline register) |
 | `rtl/core/datapath/` | DataPath and its blocks (ALU, regfile, ImmGen, CSR, PC, muxes) |
 | `rtl/core/control/`  | controlblock, ControlUnit (instruction decoder) |
 | `tb_ci_cd/`  | Automatic tests, one per block, run by CI |
 | `tb_uni/`    | Testbenches for the university task (fibonacci program in `hex.hex`) |
 | `docs/`      | Interactive schematic `cpu.html` + preview images; `docs/single_cycle/`: archived single-cycle docs |
+| `ip/uart_vhdl/` | UART core, imported from its own project (MIT, own README): `rtl/` is used by `UartBus` |
 | `quartus/`   | Quartus project |
 | `outdated/`  | Old, unused files |
 
@@ -109,7 +113,8 @@ Pipeline registers: `flopenrc` (`rtl/core/flopenrc.vhd`, generic `WIDTH`): on th
 `en`: `clr` → 0 (a bubble, all zeros), else q ← d. The IF/ID register has `en = not StallD`, `clr = FlushD`; ID/EX
 `clr = FlushE`; EX/MEM `clr = FlushM`; MEM/WB is never cleared and has no ReadData lane (the synchronous memory's
 output register plays that role). The control signals are decoded once in D and travel
-with their instruction (`RegWriteD → E → M → W`, ...); `controlblock` keeps its own ID/EX copies of Branch, Jump,
+with their instruction (`RegWriteD → E → M → W`, ..., and `DefineRead` D → E → M, which leaves the core as
+`DefineRead_M` so a UART read pops a byte only for a real load); `controlblock` keeps its own ID/EX copies of Branch, Jump,
 MRET, MemWrite and the instruction, and the EX/MEM copy of MemWrite.
 
 The register file is written on the **falling** edge: the instruction in W writes in the first half of the cycle and
@@ -163,7 +168,7 @@ cpu
 │   │   │   MuxJalr, PCTarget, ZeroGen, CSRblock
 │   │   ├── result_mux                                           (W: register write-back)
 │   │   ├── HazardController                                     (forwarding, stall, flush)
-│   │   └── flopenrc ×31                                         (IF/ID, ID/EX, EX/MEM, MEM/WB registers)
+│   │   └── flopenrc ×32                                         (IF/ID, ID/EX, EX/MEM, MEM/WB registers)
 │   ├── controlblock
 │   │   ├── ControlUnit                                          (D)
 │   │   └── flopenrc ×6                                          (ID/EX, EX/MEM control)
@@ -173,6 +178,8 @@ cpu
 ├── unifiedmem
 ├── MMIO
 ├── Clint                                                        (mtime, mtimecmp, msip)
+├── UartBus                                                      (UART registers)
+│   └── uart (ip/uart_vhdl/rtl: uart_tx, uart_rx, uart_transfer, fifo)
 ├── interselmux
 ├── RdselReg                                                     (RDsel M → W)
 └── ReadDatamux
@@ -182,10 +189,10 @@ cpu
 
 | Block | File | What it does |
 |-------|------|--------------|
-| `core` | `core.vhd` | Wires `DataPath`, `controlblock`, `WriteBlock`, `ReadBlock`. Talks to memory through `PC` (next fetch address) / `instr` (word at PCF) and `PC_OLD` (= PCF, for MMIO), and `rez`/`WD`/`WE` (data, M) / `OUT_OF_MEMORY_DATA` (load word, W). Interrupt inputs: `irq` (external), `mtip_ALARM` (timer) and `msip_IRQ_SOFT` (software), the last two from `Clint`. |
-| `DataPath` | `DataPath.vhd` | All 32-bit datapath blocks below, the pipeline registers (except the controlblock ones) and the hazard unit. Outputs the instruction in D (`instrD_DATAP`) to the decoder, store data `WD` = WriteDataM, data address `REZ` = ALUResultM, `funct3M`, `FlushE`/`FlushM`, `ValidE`, the fetch address `PC` / `PC_OLD`, `rezW` / `funct3W` for ReadBlock and `Fin_Irq` (an enabled interrupt is pending, from `CSRblock`) for controlblock. Passes `irq_ext`, `mtip_ALARM`, `msip_IRQ_SOFT` to `CSRblock`. |
+| `core` | `core.vhd` | Wires `DataPath`, `controlblock`, `WriteBlock`, `ReadBlock`. Talks to memory through `PC` (next fetch address) / `instr` (word at PCF) and `PC_OLD` (= PCF, for MMIO), and `rez`/`WD`/`WE` (data, M) / `OUT_OF_MEMORY_DATA` (load word, W). Interrupt inputs: `irq` (external), `mtip_ALARM` (timer) and `msip_IRQ_SOFT` (software), the last two from `Clint`. `DefineRead_M` = the instruction in M is a load (to MMIO). |
+| `DataPath` | `DataPath.vhd` | All 32-bit datapath blocks below, the pipeline registers (except the controlblock ones) and the hazard unit. Outputs the instruction in D (`instrD_DATAP`) to the decoder, store data `WD` = WriteDataM, data address `REZ` = ALUResultM, `funct3M`, `FlushE`/`FlushM`, `ValidE`, the fetch address `PC` / `PC_OLD`, `rezW` / `funct3W` for ReadBlock and `Fin_Irq` (an enabled interrupt is pending, from `CSRblock`) for controlblock. Carries the decoder's `DefineRead` D → E → M and outputs it as `DefineRead_M`. Passes `irq_ext`, `mtip_ALARM`, `msip_IRQ_SOFT` to `CSRblock`. |
 | `controlblock` | `controlblock.vhd` | `ControlUnit` (D) + its ID/EX register for Branch / Jump / MRET / MemWrite / instr and EX/MEM register for MemWrite + `PCsrc` selection (E) + trap: `TRAP = irq_From_Csr · ValidE` (E), where `irq_From_Csr` = `Fin_Irq` of `CSRblock` (the enable masking is done there). |
-| `ControlUnit` | `ControlUnit.vhd` | Combinational decoder of `opcode`, `funct3`, `funct7` (and `rs1` for `csrrs`/`csrrc`) of the instruction in D, see [Control signals](#control-signals). |
+| `ControlUnit` | `ControlUnit.vhd` | Combinational decoder of `opcode`, `funct3`, `funct7` (and `rs1` for `csrrs`/`csrrc`) of the instruction in D, see [Control signals](#control-signals). Also `DefineRead` = 1 for the five loads. |
 | `HazardController` | `HazardController.vhd` | Forwarding selects, stall and flush, see [Hazards](#hazards-hazardcontrollervhd). |
 | `flopenrc` | `flopenrc.vhd` | Pipeline register with enable and synchronous clear, generic `WIDTH`. |
 | `WriteBlock` | `WriteBlock.vhd` | Store formatting: byte enables `WE[3:0]` from `funct3` and `addr[1:0]`, replicates the byte / half into all lanes of `wD`. Misaligned → `WE = 0000`. |
@@ -229,7 +236,8 @@ Shift amount is `B[4:0]`. Unknown codes give 0.
 | `bootrom` | `bootrom.vhd` | 64-word ROM loaded from `boot.hex`. Two synchronous (registered) read ports: instruction (by `PC`) and data (by address). |
 | `unifiedmem` | `unifiedmem.vhd` | 128-word RAM loaded from `hex.hex`, holds code and data. Synchronous (registered) instruction and data reads and byte-enable write, all on the rising edge. |
 | `Clint` | `Clint.vhd` | Core-local interruptor: 64-bit `mtime` counter, `mtimecmp`, `msip`; drives `mtip_ALARM` and `msip_IRQ_SOFT` into the core, see [CLINT](#clint-clintvhd). |
-| `MMIO` | `MMIO.vhd` | Address decoder: `intersel` from `PC_OLD` (which memory feeds the instruction), `RDsel` (which source feeds load data) and the per-region write enables, see the memory map. |
+| `UartBus` | `UartBus.vhd` | Bus adapter around the UART core of `ip/uart_vhdl/rtl/` (generics in `cpu.vhd`: `freq` 40 MHz, 115 200 baud, 8 data bits, 1 stop bit, no parity, FIFOs of 16). Drives `tx`, reads `rx`, see [UART](#uart-uartbusvhd). |
+| `MMIO` | `MMIO.vhd` | Address decoder: `intersel` from `PC_OLD` (which memory feeds the instruction), `RDsel` (which source feeds load data), the per-region write enables and the UART read strobe `RE_UART`, see the memory map. |
 | `interselmux` | `interselmux.vhd` | Instruction source: `00` boot ROM, `01` RAM, else `0x0000_0000`. |
 | `RdselReg` | `RdselReg.vhd` | Register (async reset) that delays `RDsel` one cycle, M → W, to match the synchronous memory read. |
 | `ReadDatamux` | `ReadDatamux.vhd` | Load data source: `000` RAM, `001` ROM, `010` UART, `011` PLIC, `100` CLINT, `101` GPIO, else 0. |
@@ -257,6 +265,9 @@ by `controlblock`). Blank = 0.
 | `csrrc` | 1 | | | | | | `11` | | | | op `11`, write if `rs1 ≠ x0` |
 | `mret` | | | | | | | | | | | `MRET` = 1 |
 
+One more output, not in the table: `DefineRead` = 1 for the five loads (`lb lh lw lbu lhu`), 0 otherwise. It travels to M
+and tells MMIO that the access to the UART is a load.
+
 Branch taken when `Zero ⊕ funct3[0] ⊕ funct3[2]` = 1 (`beq` on equal, `bne` on not equal, `blt`/`bltu` when
 `slt` = 1, `bge`/`bgeu` when `slt` = 0).
 
@@ -282,13 +293,13 @@ instructions and data. `cpu.vhd` opens `boot.hex` and `hex.hex` from the directo
 | Boot ROM | `0x0000_1000`–`0x0000_1FFF` | `001` | none (read only) |
 | CLINT | `0x0200_0000`–`0x0200_FFFF` | `100` | `We3_4` (byte lanes) |
 | PLIC | `0x0C00_0000`–`0x0FFF_FFFF` | `011` | `We_3` |
-| UART | `0x1000_0000`–`0x1000_00FF` | `010` | `WE3_2` (byte lanes) |
+| UART | `0x1000_0000`–`0x1000_00FF` | `010` | `WE_2` (1 bit: any byte enable set); read strobe `RE_UART` = `DefineRead_M` |
 | GPIO | `0x1000_1000` | `101` | `We_5` |
 | RAM | `0x8000_0000`– | `000` | `WE3M_1` (byte lanes) |
 
-Anything else reads through `RDsel = 101` with no write enable. The CLINT is connected (`Clint_RD` → `ReadDatamux`,
-`We3_4` → `Clint`); UART, PLIC and GPIO are not connected yet (their read data is 0 and their write enables are
-left open in `cpu.vhd`).
+Anything else reads through `RDsel = 101` with no write enable. The CLINT (`Clint_RD` → `ReadDatamux`,
+`We3_4` → `Clint`) and the UART (`MEMUART` → `ReadDatamux`, `WE_2` / `RE_UART` → `UartBus`) are connected; PLIC
+and GPIO are not connected yet (their read data is 0 and their write enables are left open in `cpu.vhd`).
 
 Instruction fetch: `interselmux` takes the boot ROM when PCF (`PC_OLD`) is in the ROM range, the RAM when
 PCF ≥ `0x8000_0000`, and `0x00000000` otherwise. Load data goes through `ReadDatamux`, selected by `RDsel`
@@ -316,6 +327,40 @@ Any other offset reads 0 and ignores writes.
 - `mtip_ALARM` = `mtime ≥ mtimecmp` (unsigned, 64 bit), registered: it follows the registers one cycle late.
   Software clears it by writing a larger `mtimecmp`. `msip_IRQ_SOFT` = `msip` bit 0, cleared by writing 0.
 - Reset is **asynchronous** here (the rest of the CPU resets synchronously).
+
+### UART (`UartBus.vhd`)
+
+`UartBus` wraps the UART core from `ip/uart_vhdl/rtl/` (TX and RX FIFOs, two-flop synchronizer on `rx`, see
+[`ip/uart_vhdl/README.md`](ip/uart_vhdl/README.md)). It gets the full address `rez`, but decodes only
+`address[3:0]`, so the registers repeat every 16 bytes in `0x1000_0000`–`0x1000_00FF`:
+
+| Offset | Access | Meaning |
+|--------|--------|---------|
+| `0x0` | store | push `WD[7:0]` into the TX FIFO (any `sb`/`sh`/`sw` at offset 0; WriteBlock copies the byte into lane 0) |
+| `0x0` | load | pop one byte from the RX FIFO; the load returns it zero-extended |
+| `0x4` | load | status, bits 31:6 = 0 |
+| other | load | the last byte popped from the RX FIFO, nothing is popped |
+| other | store | ignored |
+
+Status bits (offset `0x4`):
+
+| Bit | Name | Meaning |
+|-----|------|---------|
+| 0 | `rx_empty_fifo` | RX FIFO is empty (nothing to read) |
+| 1 | `tx_fifo_full` | TX FIFO is full (a store now is dropped) |
+| 2 | `tx_busy` | a frame is being sent |
+| 3 | `rx_uart_err` | parity or framing error, cleared by the next good frame |
+| 4 | `rx_fifo_err` | the last pop found the RX FIFO empty |
+| 5 | `tx_fifo_err` | the last push found the TX FIFO full |
+
+Timing, as for the memories: MMIO decodes the address in M. `RE_UART` = `DefineRead_M` there, so only a load pops
+the RX FIFO (a store or any other instruction with an address in the UART range does not). The FIFO registers the
+byte on that edge, and `UartBus` registers the status word on the same edge, so the read data arrives in W,
+selected by `RdselReg` / `ReadDatamux` like any other load. Popping an empty FIFO sets `rx_fifo_err` and the load
+returns the previous byte. When the RX FIFO overflows, the oldest byte is overwritten. The UART's reset is
+synchronous (`rst`).
+
+The UART has no interrupt output; software polls the status word.
 
 ## CSRs and interrupts
 
@@ -392,7 +437,7 @@ Fibonacci program on the whole CPU (the university task), expects fib(20) = 6765
 
 ```sh
 cd tb_uni
-for f in core/flopenrc core/HazardController core/datapath/MuxHazardForwarding core/control/ControlUnit core/datapath/ImmGen core/datapath/PCPlus4 core/datapath/PCTarget core/datapath/MuxJalr core/datapath/ZeroGen core/datapath/Pc_mux core/datapath/alu core/datapath/alu_mux core/datapath/SrcAMux core/datapath/result_mux core/datapath/pc core/datapath/riscvregfile core/control/controlblock core/datapath/CSRblock core/datapath/DataPath core/WriteBlock core/ReadBlock core/core unifiedmem bootrom MMIO Clint interselmux ReadDatamux RdselReg cpu; do ghdl -a --std=08 ../rtl/$f.vhd; done
+for f in core/flopenrc core/HazardController core/datapath/MuxHazardForwarding core/control/ControlUnit core/datapath/ImmGen core/datapath/PCPlus4 core/datapath/PCTarget core/datapath/MuxJalr core/datapath/ZeroGen core/datapath/Pc_mux core/datapath/alu core/datapath/alu_mux core/datapath/SrcAMux core/datapath/result_mux core/datapath/pc core/datapath/riscvregfile core/control/controlblock core/datapath/CSRblock core/datapath/DataPath core/WriteBlock core/ReadBlock core/core unifiedmem bootrom MMIO Clint ../ip/uart_vhdl/rtl/fifo ../ip/uart_vhdl/rtl/uart_transfer ../ip/uart_vhdl/rtl/uart_tx ../ip/uart_vhdl/rtl/uart_rx ../ip/uart_vhdl/rtl/uart UartBus interselmux ReadDatamux RdselReg cpu; do ghdl -a --std=08 ../rtl/$f.vhd; done
 ghdl -a --std=08 cpu_fib_tb.vhd && ghdl --elab-run --std=08 cpu_fib_tb --assert-level=error
 ```
 
@@ -428,8 +473,20 @@ also 1 for pipeline bubbles, so it is only checked in `controlunit_tb` / `contro
 Open points the README does not define, so the tests leave them unchecked: ImmGen `ImmSrc` 101–111, `SrcAMux`
 select `11`, ReadBlock output for funct3 011/110/111, register values before the first write, a register write
 during reset, `CSROp` = 00 with `CSRwrite` = 1, `mcause` after a `TRAP` with no pending and enabled interrupt (the
-core never does that), CLINT sub-word writes and CLINT read-during-write. `writeblock_tb` assumes funct3 011–111 with `Mem_Write` = 1 writes
+core never does that), CLINT sub-word writes and CLINT read-during-write. `UartBus` has no testbench yet (the UART
+core itself is verified in `ip/uart_vhdl/sim/`, which is not part of this repo). `writeblock_tb` assumes funct3 011–111 with `Mem_Write` = 1 writes
 nothing.
 
 CI (`.github/workflows/ci.yml`) runs `tb_ci_cd/run.sh` (including the docs check) and the fibonacci test on every
 push / pull request.
+
+## Known gaps
+
+Things that are not in step with the RTL yet:
+
+- `.github/workflows/ci.yml`: the fibonacci step's file list has no UART files (`ip/uart_vhdl/rtl/*`, `UartBus`), so
+  `cpu` does not elaborate there. The command above has them.
+- `quartus/riscvproc.qsf` lists neither `Clint.vhd` nor `UartBus.vhd` / `ip/uart_vhdl/rtl/*.vhd`, and has no pin
+  assignments for `tx` / `rx`.
+- `cpu.vhd` sets the UART's `freq` generic to 40 MHz, but `quartus/riscvproc.sdc` constrains `clk` to 50 MHz. At
+  50 MHz the baud rate would be 25 % too high (about 144 000 instead of 115 200).

@@ -27,7 +27,7 @@ WALL=${WALL:-300}
 TIMEOUT=""
 command -v timeout > /dev/null 2>&1 && TIMEOUT="timeout $WALL"
 
-RTL="core/flopenrc core/HazardController core/datapath/MuxHazardForwarding core/control/ControlUnit core/datapath/ImmGen core/datapath/PCPlus4 core/datapath/PCTarget core/datapath/MuxJalr core/datapath/ZeroGen core/datapath/Pc_mux core/datapath/alu core/datapath/alu_mux core/datapath/SrcAMux core/datapath/pc core/datapath/riscvregfile core/control/controlblock core/datapath/result_mux core/datapath/CSRblock core/datapath/DataPath core/WriteBlock core/ReadBlock core/core unifiedmem bootrom MMIO Clint interselmux ReadDatamux RdselReg cpu"
+RTL="core/flopenrc core/HazardController core/datapath/MuxHazardForwarding core/control/ControlUnit core/datapath/ImmGen core/datapath/PCPlus4 core/datapath/PCTarget core/datapath/MuxJalr core/datapath/ZeroGen core/datapath/Pc_mux core/datapath/alu core/datapath/alu_mux core/datapath/SrcAMux core/datapath/pc core/datapath/riscvregfile core/control/controlblock core/datapath/result_mux core/datapath/CSRblock core/datapath/DataPath core/WriteBlock core/ReadBlock core/core unifiedmem bootrom MMIO Clint ../ip/uart_vhdl/rtl/fifo ../ip/uart_vhdl/rtl/uart_transfer ../ip/uart_vhdl/rtl/uart_tx ../ip/uart_vhdl/rtl/uart_rx ../ip/uart_vhdl/rtl/uart UartBus interselmux ReadDatamux RdselReg cpu"
 
 # 1) the RTL must be valid VHDL-93 (std_logic_textio needs -fsynopsys in 93 mode)
 mkdir "$W/v93"
