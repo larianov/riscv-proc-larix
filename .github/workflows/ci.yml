@@ -20,7 +20,7 @@ jobs:
       - name: Fibonacci program on full CPU (tb_uni)
         working-directory: tb_uni
         run: |
-          for f in core/flopenrc core/HazardController core/datapath/MuxHazardForwarding core/control/ControlUnit core/datapath/ImmGen core/datapath/PCPlus4 core/datapath/PCTarget core/datapath/MuxJalr core/datapath/ZeroGen core/datapath/Pc_mux core/datapath/alu core/datapath/alu_mux core/datapath/SrcAMux core/datapath/result_mux core/datapath/pc core/datapath/riscvregfile core/control/controlblock core/datapath/CSRblock core/datapath/DataPath core/WriteBlock core/ReadBlock core/core unifiedmem bootrom MMIO Clint interselmux ReadDatamux RdselReg cpu; do
+          for f in core/flopenrc core/HazardController core/datapath/MuxHazardForwarding core/control/ControlUnit core/datapath/ImmGen core/datapath/PCPlus4 core/datapath/PCTarget core/datapath/MuxJalr core/datapath/ZeroGen core/datapath/Pc_mux core/datapath/alu core/datapath/alu_mux core/datapath/SrcAMux core/datapath/result_mux core/datapath/pc core/datapath/riscvregfile core/control/controlblock core/datapath/CSRblock core/datapath/DataPath core/WriteBlock core/ReadBlock core/core unifiedmem bootrom MMIO Clint ../ip/uart_vhdl/rtl/fifo ../ip/uart_vhdl/rtl/uart_transfer ../ip/uart_vhdl/rtl/uart_tx ../ip/uart_vhdl/rtl/uart_rx ../ip/uart_vhdl/rtl/uart UartBus interselmux ReadDatamux RdselReg cpu; do
             ghdl -a --std=08 ../rtl/$f.vhd
           done
           ghdl -a --std=08 cpu_fib_tb.vhd
