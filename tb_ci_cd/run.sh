@@ -8,6 +8,7 @@
 #
 # A testbench may list generic variants in a comment line "-- RUN_VARIANTS: -gA=1 -gA=2 ...";
 # each variant is run with every seed.
+# A testbench may name the folder it runs in (memory init files) with "-- RUN_DIR: <folder>".
 #
 # A run is PASS only if all three hold: exit code 0, the "TEST PASSED" marker printed by
 # tb_finish (tb_pkg.vhd), and no "[ERROR]" line. Silence is not success: a crash, an early stop
@@ -18,7 +19,7 @@
 # testbenches need 2008: protected types, external names, std.env.finish).
 #
 # New testbench = drop <name>_tb.vhd here (entity name = file name). New RTL file = add it to
-# RTL below (dependency order), to ci.yml, and draw it in docs/cpu.html.
+# rtl.list (dependency order; ci.yml and synth_check.sh read it too) and draw it in docs/cpu.html.
 cd "$(dirname "$0")" || exit 1
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
@@ -27,7 +28,7 @@ WALL=${WALL:-300}
 TIMEOUT=""
 command -v timeout > /dev/null 2>&1 && TIMEOUT="timeout $WALL"
 
-RTL="core/flopenrc core/HazardController core/datapath/MuxHazardForwarding core/control/ControlUnit core/datapath/ImmGen core/datapath/PCPlus4 core/datapath/PCTarget core/datapath/MuxJalr core/datapath/ZeroGen core/datapath/Pc_mux core/datapath/alu core/datapath/alu_mux core/datapath/SrcAMux core/datapath/pc core/datapath/riscvregfile core/control/controlblock core/datapath/result_mux core/datapath/CSRblock core/datapath/DataPath core/WriteBlock core/ReadBlock core/core unifiedmem bootrom MMIO Clint ../ip/uart_vhdl/rtl/fifo ../ip/uart_vhdl/rtl/uart_transfer ../ip/uart_vhdl/rtl/uart_tx ../ip/uart_vhdl/rtl/uart_rx ../ip/uart_vhdl/rtl/uart UartBus interselmux ReadDatamux RdselReg cpu"
+RTL=$(grep -v '^#' rtl.list)
 
 # 1) the RTL must be valid VHDL-93 (std_logic_textio needs -fsynopsys in 93 mode)
 mkdir "$W/v93"
@@ -44,7 +45,7 @@ for f in $RTL; do
     ghdl -a --std=08 --workdir="$W" "../rtl/$f.vhd" > "$W/log" 2>&1 ||
         { echo "cannot compile rtl/$f.vhd"; cat "$W/log"; exit 1; }
 done
-for f in tb_pkg.vhd riscv_ref_pkg.vhd; do
+for f in tb_pkg.vhd riscv_ref_pkg.vhd ../ip/uart_vhdl/sim/tb/uart_bfm_pkg.vhd; do
     ghdl -a --std=08 --workdir="$W" "$f" > "$W/log" 2>&1 ||
         { echo "cannot compile $f"; cat "$W/log"; exit 1; }
 done
@@ -64,6 +65,8 @@ for tb in $tests; do
     seeds=-
     grep -qi 'G_SEED' "$tb.vhd" && seeds=$SEEDS
     variants=$(sed -n 's/^-- RUN_VARIANTS:\(.*\)$/\1/p' "$tb.vhd" | head -1)
+    rundir=$(sed -n 's/^-- RUN_DIR: *\([^ ]*\) *$/\1/p' "$tb.vhd" | head -1)
+    [ -z "$rundir" ] && rundir=.
     [ -z "$variants" ] && variants=-
     for v in $variants; do
     for s in $seeds; do
@@ -72,7 +75,7 @@ for tb in $tests; do
         [ "$s" = - ] || { label="$label seed=$s"; gen="$gen -gG_SEED=$s"; }
         printf '%-34s ' "$label"
         # shellcheck disable=SC2086
-        $TIMEOUT ghdl -r --std=08 --workdir="$W" "$tb" $gen --ieee-asserts=disable-at-0 > "$W/log" 2>&1
+        (cd "$rundir" && $TIMEOUT ghdl -r --std=08 --workdir="$W" "$tb" $gen --ieee-asserts=disable-at-0) > "$W/log" 2>&1
         rc=$?
         errors=$(grep -c '^\[ERROR\]' "$W/log")
         xerrs=$(grep -c '^\[XERR \]' "$W/log")

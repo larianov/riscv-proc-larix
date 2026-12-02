@@ -34,7 +34,7 @@ function parseEntity(src) {
     if (!m) return null;
     const ports = [];
     for (const decl of splitTop(m[3], ';')) {
-        const d = /^\s*([\w\s,]+?)\s*:\s*(in|out|inout)?\s*([\s\S]*)$/i.exec(decl);
+        const d = /^\s*([\w\s,]+?)\s*:\s*(inout|in|out)?\b\s*([\s\S]*)$/i.exec(decl);
         if (!d) continue;
         const v = /vector\s*\(\s*(\d+)\s+downto\s+(\d+)\s*\)/i.exec(d[3]);
         // a width set by a generic (flopenrc: vector(WIDTH-1 downto 0)) is the generic's name

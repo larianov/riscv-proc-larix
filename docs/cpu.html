@@ -179,8 +179,8 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
 <script type="application/json" id="model">
 {
 "entities": {
-  "cpu": {"file":"rtl/cpu.vhd","ports":[["clk","in",1],["rst","in",1],["Illegal","out",1],["irq","in",1],["RezOUT","out",32],["tx","out",1],["rx","in",1]],
-    "desc":"Top level: the core, the boot ROM, the unified RAM, the CLINT (timer + software interrupt), the UART (<code>tx</code> / <code>rx</code> pins), the MMIO address decoder and the two muxes that pick where instructions and load data come from.","tests":["cpu_boot_tb","tb_uni/cpu_fib_tb"]},
+  "cpu": {"file":"rtl/cpu.vhd","ports":[["clk","in",1],["rst","in",1],["Illegal","out",1],["irq","in",1],["RezOUT","out",32],["tx","out",1],["rx","in",1],["pins","inout",32]],
+    "desc":"Top level: the core, the boot ROM, the unified RAM, the CLINT (timer + software interrupt), the UART (<code>tx</code> / <code>rx</code> pins), the GPIO (32 <code>pins</code>), the MMIO address decoder and the two muxes that pick where instructions and load data come from.","tests":["cpu_boot_tb","tb_uni/cpu_fib_tb"]},
   "core": {"file":"rtl/core/core.vhd","ports":[["rst","in",1],["clk","in",1],["irq","in",1],["instr","in",32],["PC","out",32],["PC_OLD","out",32],["Illegal","out",1],["rez","out",32],["OUT_OF_MEMORY_DATA","in",32],["WD","out",32],["WE","out",4],["mtip_ALARM","in",1],["msip_IRQ_SOFT","in",1],["DefineRead_M","out",1]],
     "desc":"The 5-stage pipelined core (F → D → E → M → W): <b>DataPath</b> (with the pipeline registers and the hazard unit) + <b>controlblock</b> + <b>WriteBlock</b> / <b>ReadBlock</b>. The memories are synchronous (registered reads, 1 cycle): <code>PC</code> is the <i>next</i> fetch address presented to them, <code>instr</code> is the word at the previous edge's <code>PC</code>, i.e. at <code>PC_OLD</code> (= PCF, the fetch-stage PC, used by MMIO to pick the instruction source). Data goes out on <code>rez</code> (address), <code>WD</code>, <code>WE[3:0]</code> in M; the load word comes back on <code>OUT_OF_MEMORY_DATA</code> one edge later, in W. Interrupt inputs: <code>irq</code> (external pin), <code>mtip_ALARM</code> / <code>msip_IRQ_SOFT</code> (timer / software, from the CLINT). <code>DefineRead_M</code> = the instruction in M is a load (to MMIO, so a UART read pops the RX FIFO only for a real load). Double-click to open.","tests":["core_tb","core_irq_tb"],"drill":"core","deps":{"*":[]}},
   "DataPath": {"file":"rtl/core/datapath/DataPath.vhd","ports":[["clk","in",1],["rst","in",1],["PC_Src","in",2],["ImmSrc","in",3],["instr","in",32],["instrD_DATAP","out",32],["AluSRCA","in",2],["AluSrcB","in",1],["alu_control","in",4],["RegWrite","in",1],["Zero","out",1],["REZ","out",32],["PC","out",32],["ReadData","in",32],["Result_Src","in",2],["WD","out",32],["JalrReg","in",1],["TRAP","in",1],["CSRwrite","in",1],["CSRop","in",2],["MRET","in",1],["irq_ext","in",1],["funct3M","out",3],["FlushE_C","out",1],["ValidE","out",1],["FlushM_C","out",1],["PC_OLD","out",32],["funct3W","out",3],["rezW","out",32],["mtip_ALARM","in",1],["msip_IRQ_SOFT","in",1],["Fin_Irq","out",1],["DefineRead","in",1],["DefineRead_M","out",1]],
@@ -242,8 +242,8 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
     "desc":"128-word RAM loaded from <code>hex.hex</code>, holds both program and data. Synchronous (registered) instruction and data reads and a byte-enable write, all on the rising edge (inferable as block RAM); read-during-write of the same word is unspecified. Index = address / 4 mod 128.","tests":["unifiedmem_tb"],
     "deps":{"instr_out":["PC"],"RD":["address"]}},
   "MMIO": {"file":"rtl/MMIO.vhd","ports":[["MemWrite","in",4],["PC","in",32],["address","in",32],["WE3M_1","out",4],["WE_2","out",1],["We_3","out",1],["We3_4","out",4],["We_5","out",1],["RDsel","out",3],["intersel","out",2],["DefineRead","in",1],["RE_UART","out",1]],
-    "desc":"Address decoder. <code>intersel</code> from <code>PC_OLD</code> (the fetch-stage PC: where the instruction now on the memory output came from), <code>RDsel</code> and the write enables from the data address. The RAM, CLINT and UART enables are connected; PLIC / GPIO are left open. UART: <code>WE_2</code> = 1 when any byte enable is set, <code>RE_UART</code> = <code>DefineRead</code> (a load is in M).","tests":["mmio_tb"],
-    "enc":[["RAM 0x8000_0000–","RDsel 000, WE3M_1 = WE"],["ROM 0x0000_1000–0x0000_1FFF","001, read only"],["UART 0x1000_0000–0x1000_00FF","010, WE_2 = (WE ≠ 0), RE_UART = DefineRead"],["PLIC 0x0C00_0000–0x0FFF_FFFF","011, We_3"],["CLINT 0x0200_0000–0x0200_FFFF","100, We3_4 = WE"],["GPIO 0x1000_1000","101, We_5"],["anything else","101, no write"],["intersel","00 PC in ROM, 01 PC ≥ 0x8000_0000, 10 else"]],
+    "desc":"Address decoder. <code>intersel</code> from <code>PC_OLD</code> (the fetch-stage PC: where the instruction now on the memory output came from), <code>RDsel</code> and the write enables from the data address. The RAM, CLINT, UART and GPIO enables are connected; PLIC is left open. GPIO: <code>We_5</code> = 1 when any byte enable is set. UART: <code>WE_2</code> = 1 when any byte enable is set, <code>RE_UART</code> = <code>DefineRead</code> (a load is in M).","tests":["mmio_tb"],
+    "enc":[["RAM 0x8000_0000–","RDsel 000, WE3M_1 = WE"],["ROM 0x0000_1000–0x0000_1FFF","001, read only"],["UART 0x1000_0000–0x1000_00FF","010, WE_2 = (WE ≠ 0), RE_UART = DefineRead"],["PLIC 0x0C00_0000–0x0FFF_FFFF","011, We_3"],["CLINT 0x0200_0000–0x0200_FFFF","100, We3_4 = WE"],["GPIO 0x1000_1000–0x1000_10FF","101, We_5 = (WE ≠ 0)"],["anything else","101, no write"],["intersel","00 PC in ROM, 01 PC ≥ 0x8000_0000, 10 else"]],
     "deps":{"intersel":["PC"],"RDsel":["address"],"WE3M_1":["address","MemWrite"],"WE_2":["address","MemWrite"],"RE_UART":["address","DefineRead"],"We_3":["address","MemWrite"],"We3_4":["address","MemWrite"],"We_5":["address","MemWrite"]}},
   "Clint": {"file":"rtl/Clint.vhd","ports":[["clk","in",1],["rst","in",1],["address","in",16],["WD","in",32],["WE","in",4],["RD","out",32],["mtip_ALARM","out",1],["msip_IRQ_SOFT","out",1]],
     "desc":"Core-local interruptor at 0x0200_0000 (<code>address</code> = rez[15:0]): 64-bit <code>mtime</code> (+1 every clock), <code>mtimecmp</code> (all ones after reset), <code>msip</code>. Only word writes (<code>WE = 1111</code>) change a register. <code>RD</code> is registered like the memories. <code>mtip_ALARM</code> = mtime ≥ mtimecmp (registered, one cycle late), <code>msip_IRQ_SOFT</code> = msip bit 0. Asynchronous reset.","tests":["clint_tb"],
@@ -252,11 +252,15 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
   "interselmux": {"file":"rtl/interselmux.vhd","ports":[["instr_boot","in",32],["instr_ram","in",32],["S","in",2],["instr_R","out",32]],
     "desc":"Instruction source.","tests":["mmio_tb"],"enc":[["00","boot ROM"],["01","RAM"],["1x","0x0000_0000"]]},
   "ReadDatamux": {"file":"rtl/ReadDatamux.vhd","ports":[["S","in",3],["MEMRAM","in",32],["MEMROM","in",32],["UART","in",32],["PLIC","in",32],["CLINT","in",32],["GPIO","in",32],["ReadData","out",32]],
-    "desc":"Load data source. PLIC / GPIO inputs are tied to 0 in cpu.vhd for now; CLINT is <code>Clint_RD</code>, UART is <code>MEMUART</code>.","tests":["mmio_tb"],"enc":[["000","RAM"],["001","boot ROM"],["010","UART"],["011","PLIC"],["100","CLINT"],["101","GPIO"],["11x","0"]]},
+    "desc":"Load data source. PLIC / GPIO inputs are tied to 0 in cpu.vhd for now (the GPIO read data <code>MEMGPIO</code> is not connected yet, so GPIO loads read 0); CLINT is <code>Clint_RD</code>, UART is <code>MEMUART</code>.","tests":["mmio_tb"],"enc":[["000","RAM"],["001","boot ROM"],["010","UART"],["011","PLIC"],["100","CLINT"],["101","GPIO"],["11x","0"]]},
   "UartBus": {"file":"rtl/UartBus.vhd","ports":[["clk","in",1],["rst","in",1],["tx","out",1],["rx","in",1],["WD","in",32],["RD","out",32],["WE","in",1],["RE","in",1],["address","in",32]],
     "desc":"Bus adapter around the UART core in <code>ip/uart_vhdl/rtl/</code> (TX / RX FIFOs of 16 bytes, 8N1). In <code>cpu.vhd</code>: <code>freq = 40 MHz</code>, <code>baud = 115 200</code>. Only <code>address[3:0]</code> is decoded, so the registers repeat every 16 bytes in 0x1000_0000–0x1000_00FF. A write at offset 0 (any <code>sb</code>/<code>sh</code>/<code>sw</code>) pushes <code>WD[7:0]</code> into the TX FIFO. A load at offset 0 pops the RX FIFO, a load at offset 4 reads the status; <code>RD</code> is valid one cycle later (in W), like the memories. A load at another offset returns the last RX byte without popping.","tests":["(no testbench yet)"],
     "enc":[["0x0 write","TX: push WD[7:0]"],["0x0 read","RX: pop one byte (bits 7:0)"],["0x4 read","status: bit 5 tx_fifo_err, 4 rx_fifo_err, 3 rx_uart_err, 2 tx_busy, 1 tx_fifo_full, 0 rx_empty_fifo"]],
-    "deps":{"RD":["address","RE"],"tx":[]}}
+    "deps":{"RD":["address","RE"],"tx":[]}},
+  "gpio": {"file":"rtl/gpio.vhd","ports":[["clk","in",1],["rst","in",1],["pins","inout",32],["RD","out",32],["WD","in",32],["WE","in",1],["address","in",32]],
+    "desc":"32 general-purpose pins at 0x1000_1000. Only <code>address[4:2]</code> is decoded, so the registers repeat every 32 bytes in 0x1000_1000–0x1000_10FF. Pin <i>i</i> is driven with <code>OUT(i)</code> when <code>OE(i)</code> = 1, else high-Z. Inputs pass a two-flop synchronizer. Writes take the whole <code>WD</code> word (an <code>sb</code> / <code>sh</code> writes the byte / half replicated into every lane). <code>RD</code> is registered like the memories. Synchronous reset: OUT = OE = 0 (all pins inputs). <code>RD</code> → <code>MEMGPIO</code> is not wired to ReadDatamux yet.","tests":["(no testbench yet)"],
+    "enc":[["0x00 IN","read: synchronized pins"],["0x04 OUT","read / write"],["0x08 OE","read / write, 1 = output"],["0x0C SET","write: OUT |= WD"],["0x10 CLR","write: OUT &= ~WD"],["0x14 TOGGLE","write: OUT ^= WD"],["0x18 / 0x1C","read 0, writes ignored"]],
+    "deps":{"RD":["address"],"pins":["WD","WE","address"]}}
 },
 "views": [
 {
@@ -270,6 +274,7 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
   {"id":"P_RezOUT","port":"RezOUT","x":700,"y":1260,"face":"t","label":"RezOUT"},
   {"id":"P_tx","port":"tx","x":1640,"y":910,"face":"l","label":"tx"},
   {"id":"P_rx","port":"rx","x":1640,"y":970,"face":"l","label":"rx"},
+  {"id":"P_pins","port":"pins","x":1640,"y":1140,"face":"l","label":"pins[31:0]"},
   {"id":"core","inst":"core_inst","entity":"core","shape":"rect","group":"core","x":150,"y":120,"w":300,"h":800,"label":"core","sub":"double-click to open",
    "pins":{"l":["clk@60","rst@100","irq@140"],"r":["PC@80","PC_OLD@120","instr@200","rez@400","WD@460","DefineRead_M@490","WE@520","OUT_OF_MEMORY_DATA@765"],"b":["Illegal@80","msip_IRQ_SOFT@150","mtip_ALARM@250"]}},
   {"id":"isel","inst":"interselmux_inst","entity":"interselmux","shape":"mux","flip":true,"group":"cpu","x":620,"y":260,"w":50,"h":120,"label":"interselmux",
@@ -289,11 +294,13 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
   {"id":"clint","inst":"Clint_inst","entity":"Clint","shape":"rect","group":"cpu","x":800,"y":1060,"w":380,"h":110,"label":"CLINT","sub":"mtime · mtimecmp · msip · 0x0200_0000",
    "pins":{"r":["address@25","WD@55","WE@85"],"l":["RD@30"],"b":["mtip_ALARM@110","clk@240","rst@265","msip_IRQ_SOFT@330"]}},
   {"id":"uart","inst":"UartBus_inst","entity":"UartBus","shape":"rect","group":"cpu","x":1300,"y":850,"w":280,"h":180,"label":"UART","sub":"ip/uart_vhdl · 0x1000_0000",
-   "pins":{"l":["address@30","WD@50","WE@80","RE@110","RD@150"],"r":["tx@60","rx@120"],"b":["clk@40","rst@70"]}}
+   "pins":{"l":["address@30","WD@50","WE@80","RE@110","RD@150"],"r":["tx@60","rx@120"],"b":["clk@40","rst@70"]}},
+  {"id":"gpio","inst":"gpio_inst","entity":"gpio","shape":"rect","group":"cpu","x":1300,"y":1080,"w":280,"h":130,"label":"GPIO","sub":"gpio.vhd · 0x1000_1000",
+   "pins":{"l":["address@20","WD@45","WE@75","RD@118"],"r":["pins@60"],"b":["clk@40","rst@70"]}}
  ],
  "wires":[
-  {"id":"clk","kind":"clk","paths":[["P_clk.p","core.clk"]],"stubs":["um.clk","rom.clk","rdsel.clk","clint.clk","uart.clk"],"label":"clk"},
-  {"id":"rst","kind":"clk","paths":[["P_rst.p","core.rst"]],"stubs":["rdsel.rst","clint.rst","uart.rst"],"label":"rst"},
+  {"id":"clk","kind":"clk","paths":[["P_clk.p","core.clk"]],"stubs":["um.clk","rom.clk","rdsel.clk","clint.clk","uart.clk","gpio.clk"],"label":"clk"},
+  {"id":"rst","kind":"clk","paths":[["P_rst.p","core.rst"]],"stubs":["rdsel.rst","clint.rst","uart.rst","gpio.rst"],"label":"rst"},
   {"id":"irq","kind":"ctrl","sig":"irq","paths":[["P_irq.p","core.irq"]]},
   {"id":"Illegal","kind":"ctrl","sig":"Illegal","paths":[["core.Illegal","P_Illegal.p"]]},
   {"id":"PC","label":"PC (next fetch address)","paths":[["core.PC","x:1200","y:150","rom.PC"],["@1200,200","y:450","um.PC"]]},
@@ -302,11 +309,14 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
   {"id":"instr_ram","label":"instr (RAM)","paths":[["um.instr_out","x:1100","y:330","isel.instr_ram"]]},
   {"id":"instr","label":"instr","paths":[["isel.instr_R","core.instr"]]},
   {"id":"intersel","kind":"ctrl","sig":"intersel","paths":[["mmio.intersel","y:415","x:645","isel.S"]]},
-  {"id":"rez","label":"rez = address","paths":[["core.rez","mmio.address"],["@720,520","y:1030","x:1250","y:550","um.address"],["@1250,550","y:200","rom.address"],["@720,1030","x:700","P_RezOUT.p"],["@1250,1030","y:1085","#[15:0]","clint.address"],["@1250,880","uart.address"]]},
-  {"id":"WD","label":"WD","paths":[["core.WD","x:740","y:705","x:1235","y:600","um.wD"],["@1235,705","y:1115","clint.WD"],["@1235,900","uart.WD"]]},
+  {"id":"rez","label":"rez = address","paths":[["core.rez","mmio.address"],["@720,520","y:1030","x:1250","y:550","um.address"],["@1250,550","y:200","rom.address"],["@720,1030","x:700","P_RezOUT.p"],["@1250,1030","y:1085","#[15:0]","clint.address"],["@1250,880","uart.address"],["@1250,1085","y:1100","gpio.address"]]},
+  {"id":"WD","label":"WD","paths":[["core.WD","x:740","y:705","x:1235","y:600","um.wD"],["@1235,705","y:1115","clint.WD"],["@1235,900","uart.WD"],["@1235,1115","y:1125","gpio.WD"]]},
   {"id":"WE","kind":"ctrl","sig":"WE","label":"WE[3:0]","paths":[["core.WE","mmio.MemWrite"]]},
   {"id":"WE3M_1","kind":"ctrl","sig":"WE3M_1","paths":[["mmio.WE3M_1","x:1150","y:640","um.WE"]]},
-  {"id":"o2","open":true,"pin":"mmio.We_3"},{"id":"o4","open":true,"pin":"mmio.We_5"},
+  {"id":"o2","open":true,"pin":"mmio.We_3"},
+  {"id":"WE_GPIO","kind":"ctrl","sig":"WE_GPIO","label":"WE_GPIO","stubs":["mmio.We_5","gpio.WE"]},
+  {"id":"MEMGPIO","label":"MEMGPIO (n.c.)","stubs":["gpio.RD"]},
+  {"id":"pins","paths":[["gpio.pins","P_pins.p"]]},
   {"id":"We3_4","kind":"ctrl","sig":"WeCLINT","label":"WeCLINT","paths":[["mmio.We3_4","x:1210","y:1145","clint.WE"]]},
   {"id":"RDsel","kind":"ctrl","sig":"RDsel","label":"RDsel (M)","paths":[["mmio.RDsel","rdsel.RdselReg"]]},
   {"id":"RDselW","kind":"ctrl","sig":"RDsel","label":"RDsel (W)","paths":[["rdsel.RDsel","x:647","rdmux.S"]]},
@@ -741,6 +751,7 @@ body.bare aside,body.bare header,body.bare #zoom{display:none}
     s.WE3M_1 = mem === 'ram' ? we : 0;
     s.WeCLINT = mem === 'clint' ? we : 0;
     s.WE_UART = mem === 'uart' && we ? 1 : 0;
+    s.WE_GPIO = mem === 'gpio' && we ? 1 : 0;
     s.RE_UART = mem === 'uart' ? s.DefineRead_M : 0;
     s.memAccess = (c.Mem_Write || c.Result_Src === 1) && !s.TRAP;
     s.load = c.Result_Src === 1 && s.RegWriteMW;
@@ -859,12 +870,12 @@ function prepView(v) {
     for (const ref of w._pins) {
       const [b, n] = blockOf(v, ref);
       const d = pinDir(v, b, n, root);
-      if (d === 'out') { w._driver = ref; w._width = pinWidth(v, b, n, root); }
+      if (d === 'out' || (d === 'inout' && !w._driver)) { w._driver = ref; w._width = pinWidth(v, b, n, root); }
     }
   }
 }
 function pinDir(v, b, n, root) {
-  if (b.port) { const p = root.ports.find(p => p[0] === b.port); return p[1] === 'in' ? 'out' : 'in'; }
+  if (b.port) { const p = root.ports.find(p => p[0] === b.port); return p[1] === 'in' ? 'out' : p[1] === 'inout' ? 'inout' : 'in'; }
   if (b.lanes) return /_q$/.test(n) ? 'out' : 'in';
   if (b.logic) return n === b.logic.out ? 'out' : 'in';
   const p = M.entities[b.entity].ports.find(p => p[0] === n); return p ? p[1] : 'in';

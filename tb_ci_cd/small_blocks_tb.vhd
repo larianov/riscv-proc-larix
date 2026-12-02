@@ -18,7 +18,11 @@
 --   F9 MuxHazardForwarding: 00 register value, 01 Result_W, 10 Alu_Result_M (11 unspecified)
 -- Mux inputs always carry different random values, so a wrong selection is visible.
 -- Adders are checked against a ripple-carry model (not numeric_std "+").
--- E1 wrong mux prediction, E2 wrong pc prediction, E3 wrong flopenrc prediction must be caught.
+--   F10 RdselReg (README: register with ASYNCHRONOUS reset that delays RDsel one cycle, M -> W):
+--      rst = 1 clears the output at once, without a clock edge, and holds it 000 while rst = 1;
+--      else the output takes the input on each rising edge and holds between edges
+-- E1 wrong mux prediction, E2 wrong pc prediction, E3 wrong flopenrc prediction,
+-- E4 wrong RdselReg prediction must be caught.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -54,6 +58,8 @@ architecture sim of small_blocks_tb is
     signal f_d, f_q : word_t := (others => '0');
     signal f1_q     : std_logic_vector(0 downto 0);
     signal fwd      : word_t;
+    signal rs_rst   : std_logic := '0';
+    signal rs_d, rs_q : std_logic_vector(2 downto 0) := "000";
     -- combinational blocks: d0..d3 are the data inputs
     signal d0, d1, d2, d3 : word_t := (others => '0');
     signal sel1           : std_logic := '0';
@@ -76,6 +82,7 @@ begin
     clock    : tb_clock(clk, C_PERIOD, run);
     watchdog : tb_watchdog(done, 1 ms);
 
+    u_rs : entity work.RdselReg port map(clk => clk, rst => rs_rst, RdselReg => rs_d, RDsel => rs_q);
     u_pc : entity work.pc port map(clk => clk, rst => rst, PCNext => pc_next, PC_REG => pc_reg, en => pc_en);
     u_ff : entity work.flopenrc generic map(WIDTH => 32)
         port map(clk => clk, rst => f_rst, clr => f_clr, en => f_en, d => f_d, q => f_q);
@@ -191,6 +198,9 @@ begin
         end procedure;
 
         variable v : word_t;
+        variable v3 : std_logic_vector(2 downto 0);
+        variable n_rs_rst : natural := 0;
+        constant C_TCO_RS : time := 1 ns;
     begin
         rnd.seed(G_SEED);
         tb_info("small_blocks_tb seed=" & integer'image(G_SEED));
@@ -234,6 +244,35 @@ begin
         end loop;
         tb_check(n_ff_hold > 0 and n_ff_clr > 0 and n_ff_clr_hold > 0 and n_ff_rst > 1, "coverage: flopenrc modes");
 
+        tb_info("T2d: RdselReg: asynchronous reset, one-cycle delay, hold between edges");
+        rs_d <= "111";
+        wait until rising_edge(clk); wait for C_TCO_RS;
+        tb_check_equal(rs_q, "111", "RdselReg loads on the edge");
+        wait for C_PERIOD / 4;
+        rs_rst <= '1';                                     -- between edges: no clock involved
+        wait for C_SETTLE;
+        tb_check_equal(rs_q, "000", "RdselReg: asynchronous reset clears without a clock edge");
+        rs_d <= "101";
+        wait until rising_edge(clk); wait for C_TCO_RS;
+        tb_check_equal(rs_q, "000", "RdselReg: an edge during reset does not load");
+        rs_rst <= '0';
+        for k in 1 to 300 loop
+            v3 := rnd.slv(3);
+            rs_d <= v3;
+            wait until rising_edge(clk); wait for C_TCO_RS;
+            tb_check_equal(rs_q, v3, "RdselReg: value of the last edge");
+            rs_d <= not v3;                                -- input changes between edges
+            wait for C_PERIOD / 4;
+            tb_check_equal(rs_q, v3, "RdselReg holds between edges");
+            if rnd.bool(0.05) then
+                rs_rst <= '1'; wait for C_SETTLE;
+                tb_check_equal(rs_q, "000", "RdselReg: asynchronous reset mid-run");
+                rs_rst <= '0';
+                n_rs_rst := n_rs_rst + 1;
+            end if;
+        end loop;
+        tb_check(n_rs_rst > 3, "coverage: RdselReg reset mid-run");
+
         tb_info("T3: adders, ZeroGen, muxes: directed corners");
         for k in 0 to 3 loop
             case k is
@@ -269,6 +308,11 @@ begin
             tb_end_expect;
             tb_expect_errors(1, "E3: wrong flopenrc prediction must be caught");
             ff_cycle(x"0000FFFF", '0', '0', '1', corrupt => true);
+            tb_end_expect;
+            tb_expect_errors(1, "E4: wrong RdselReg prediction must be caught");
+            rs_d <= "010";
+            wait until rising_edge(clk); wait for C_TCO_RS;
+            tb_check_equal(rs_q, "101", "RdselReg injected");
             tb_end_expect;
         end if;
 

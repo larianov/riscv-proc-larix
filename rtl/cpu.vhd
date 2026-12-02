@@ -10,7 +10,8 @@ entity cpu is
         irq     : in  std_logic;
         RezOUT  : out std_logic_vector(31 downto 0);
         tx      : out std_logic;
-        rx      : in std_logic);
+        rx      : in std_logic;
+        pins    : inout std_logic_vector(31 downto 0));
 end entity cpu;
 
 architecture RTL of cpu is
@@ -37,6 +38,10 @@ architecture RTL of cpu is
     signal WE_UART       : std_logic;
     signal MEMUART       : std_logic_vector(31 downto 0);
     signal RE_UART       : std_logic;
+    signal WE_GPIO       : std_logic;
+    signal MEMGPIO       : std_logic_vector(31 downto 0);
+    
+    
 begin
     unifiedmem_inst : entity work.unifiedmem
         generic map(
@@ -90,7 +95,7 @@ begin
             WE_2      => WE_UART,
             We_3       => open,
             We3_4      => WeCLINT,
-            We_5       => open,
+            We_5       => WE_GPIO,
             RDsel      => RDsel,
             intersel   => intersel,
             DefineRead => DefineRead,
@@ -131,7 +136,7 @@ begin
             UART     => MEMUART,
             PLIC     => (others => '0'),
             CLINT    => Clint_RD,
-            GPIO     => (others => '0'),
+            GPIO     => MEMGPIO,
             ReadData => ReadData
         );
     UartBus_inst : entity work.UartBus
@@ -154,6 +159,17 @@ begin
             RD      => MEMUART,
             WE      => WE_UART,
             RE      => RE_UART,
+            address => rez
+        );
+    
+    gpio_inst : entity work.gpio
+        port map(
+            clk     => clk,
+            rst     => rst,
+            pins    => pins,
+            RD      => MEMGPIO,
+            WD      => WD,
+            WE      => WE_GPIO,
             address => rez
         );
     RezOUT <= rez;

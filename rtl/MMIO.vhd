@@ -64,7 +64,7 @@ begin
         elsif address >= x"0200_0000" and address <= x"0200_FFFF" then --CLINT
             We3_4 <= MemWrite;
             RDsel <= "100";
-        elsif address >= x"1000_1000" and address <= x"1000_1000" then --GPIO
+        elsif address >= x"1000_1000" and address <= x"1000_10FF" then --GPIO
             if to_integer(UNSIGNED(MemWrite)) > 0 then
                 We_5 <= '1';
             else

@@ -20,7 +20,8 @@ architecture sim of cpu_fib_tb is
 begin
     dut : entity work.cpu
         port map(clk => clk, rst => rst, Illegal => Illegal, irq => '0', RezOUT => rez,
-                 tx => open, rx => '1');  -- UART line idle
+                 tx => open, rx => '1',   -- UART line idle
+                 pins => open);           -- GPIO pins unused
 
     clk <= not clk after 5 ns;
 

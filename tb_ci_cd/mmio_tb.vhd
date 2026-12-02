@@ -7,7 +7,7 @@
 --        CLINT 0x0200_0000..0x0200_FFFF  100  We3_4 = MemWrite (byte lanes)
 --        PLIC  0x0C00_0000..0x0FFF_FFFF  011  We_3 = any MemWrite bit
 --        UART  0x1000_0000..0x1000_00FF  010  WE_2 = any MemWrite bit, RE_UART = DefineRead
---        GPIO  0x1000_1000               101  We_5 = any MemWrite bit
+--        GPIO  0x1000_1000..0x1000_10FF  101  We_5 = any MemWrite bit
 --        RAM   0x8000_0000..             000  WE3M_1 = MemWrite (byte lanes)
 --        else                            101  none
 --   F2 at most one write enable group is active, and none when MemWrite = 0000
@@ -49,7 +49,7 @@ architecture sim of mmio_tb is
         (R_CLINT, x"02000000", x"0200FFFF"),
         (R_PLIC,  x"0C000000", x"0FFFFFFF"),
         (R_UART,  x"10000000", x"100000FF"),
-        (R_GPIO,  x"10001000", x"10001000"),
+        (R_GPIO,  x"10001000", x"100010FF"),
         (R_RAM,   x"80000000", x"FFFFFFFF"));
 
     -- data inputs of the muxes: one distinct value per source
@@ -185,7 +185,8 @@ begin
         end loop;
         check_data(x"00000000", "1111");
         check_fetch(x"00000000");
-        check_data(x"10001001", "0001");          -- next to GPIO: not GPIO
+        check_data(x"10001001", "0001");          -- inside the GPIO window
+        check_data(x"10001100", "0001");          -- next to GPIO: not GPIO
         check_data(x"10000FFF", "1000");
 
         tb_info("T2: random addresses (half of them near a region edge)");

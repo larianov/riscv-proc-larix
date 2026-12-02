@@ -25,6 +25,8 @@
 --      now). During reset PC = PC_OLD = 0x0000_1000, so the first instruction is ready when
 --      reset drops. Load data (OUT_OF_MEMORY_DATA) is the word at the rez of the previous edge.
 --   F9 the program finishes (no deadlock) and CPI stays < 3
+--   F11 memory through the pipeline: a load after a store to the same word returns the merged
+--      bytes (store in M, load in M the next cycle), also inside loops
 -- Not checked here: the Illegal flag (decode-stage signal, also set for bubbles; covered by
 -- controlblock_tb), rez outside store cycles, the per-cycle PC (speculative fetch).
 --
@@ -32,7 +34,13 @@
 -- base, never a destination); body of random instructions on x0..x15 with forward branches/
 -- jumps only, so it always terminates; epilogue "sw xN, 4N(x0)" for N = 1..31 dumps every
 -- register on the store port (black-box final state); halt "beq x0, x0, 0".
--- Load data comes from a memory model that is a pure function of the address.
+-- Data memory: 256 words (byte address mod 1 KiB), initialised with a hash of the address; stores
+-- change it (synchronous, byte lanes), so random loads often read stored data. The ISA model keeps
+-- its own copy. Store -> load pairs through the same base (distance 1 / 2, offsets 0..3 for lane
+-- merging) are generated on purpose.
+-- Counted loops: "addi x30, x0, K ; straight-line body ; addi x30, x30, -1 ; bne/blt/bltu back"
+-- (x30 is never a random operand; three nops before a loop keep forward jumps out of it), so
+-- backward branches and repeated execution of the same instructions are covered.
 -- Checking: the model produces two ordered streams, register writes (rd /= x0) and stores.
 --   reg_mon compares the register file write port (white-box, VHDL-2008 external names:
 --     the core has no retire port) with the first stream, in order,
@@ -60,6 +68,8 @@ architecture sim of core_tb is
     constant BASE     : natural := 16#1000#;     -- reset vector
     constant BASE_REG : natural := 31;           -- holds BASE, jalr base register
     constant N_REG    : natural := 15;           -- random instructions use x0..x15
+    constant LOOP_REG : natural := 30;           -- loop counter, never a random operand
+    constant DMEM_WORDS : natural := 256;        -- data memory: byte address mod 1 KiB
     constant NOP      : word_t := x"00000013";
     constant HALT_W   : word_t := x"00000063";   -- beq x0, x0, 0
     type rom_t is array (0 to ROM_SIZE - 1) of word_t;
@@ -133,10 +143,22 @@ architecture sim of core_tb is
     end function;
 
     ---------------------------------------------------------------- data memory model
-    function mem_word(addr : word_t) return word_t is
-        variable a : unsigned(31 downto 0) := unsigned(addr(31 downto 2)) & "00";
+    type dmem_t is array (0 to DMEM_WORDS - 1) of word_t;
+
+    function dmem_idx(addr : word_t) return natural is
     begin
-        return std_logic_vector(resize(a * unsigned'(x"9E3779B1"), 32) xor x"5A5AC3C3");
+        return to_integer(unsigned(addr(9 downto 2)));
+    end function;
+
+    function dmem_init return dmem_t is
+        variable m : dmem_t;
+        variable a : unsigned(31 downto 0);
+    begin
+        for i in m'range loop
+            a := to_unsigned(4 * i, 32);
+            m(i) := std_logic_vector(resize(a * unsigned'(x"9E3779B1"), 32) xor x"5A5AC3C3");
+        end loop;
+        return m;
     end function;
 begin
     clock    : tb_clock(clk, C_PERIOD, run);
@@ -145,6 +167,8 @@ begin
     -- F10: synchronous memories (registered read, 1 cycle): instruction ROM at BASE (nop
     -- elsewhere) addressed by the core's PC port, data memory addressed by rez
     memory : process(clk)
+        variable dm : dmem_t := dmem_init;
+        variable i  : natural;
     begin
         if rising_edge(clk) then
             if unsigned(fetch_a) >= BASE and unsigned(fetch_a) < BASE + 4 * ROM_SIZE then
@@ -152,7 +176,17 @@ begin
             else
                 instr <= NOP;
             end if;
-            mem_rd <= mem_word(rez);
+            if is_x(rez) then
+                mem_rd <= (others => 'X');
+            else
+                i := dmem_idx(rez);
+                mem_rd <= dm(i);                                  -- read-first, like the BRAM
+                if rst = '0' and not is_x(WE) then
+                    for l in 0 to 3 loop
+                        if WE(l) = '1' then dm(i)(8 * l + 7 downto 8 * l) := WD(8 * l + 7 downto 8 * l); end if;
+                    end loop;
+                end if;
+            end if;
         end if;
     end process memory;
 
@@ -166,6 +200,8 @@ begin
         variable p   : rom_t := (others => NOP);
         variable n   : natural := 0;
         variable f3, kind : natural;
+        variable st_base, n_body : natural;
+        variable imm_i : integer;
         type csr_array is array (natural range <>) of std_logic_vector(11 downto 0);
         constant CSRS : csr_array := (x"300", x"304", x"305", x"341", x"342", x"344", x"340");
         type word_array is array (natural range <>) of word_t;
@@ -215,7 +251,7 @@ begin
 
         -- body
         while n < ROM_SIZE - 40 loop
-            kind := rnd.int(0, 99);
+            kind := rnd.int(0, 109);
             if kind < 22 then                                    -- R-type
                 case rnd.int(0, 9) is
                     when 0 => emit(enc_r(0, r_reg, r_reg, 0, r_reg));
@@ -276,8 +312,43 @@ begin
                 end if;
             elsif kind < 94 then                                 -- csrrw / csrrs / csrrc
                 emit(enc_csr(CSRS(rnd.int(0, CSRS'length - 1)), r_reg, rnd.int(1, 3), r_reg));
-            else                                                 -- illegal: no-op
+            elsif kind < 100 then                                -- illegal: no-op
                 emit(ILLEGALS(rnd.int(0, ILLEGALS'length - 1)));
+            elsif kind < 105 then                                -- store -> load, same base
+                st_base := rnd.int(1, N_REG);
+                imm_i := 4 * rnd.int(-500, 500);
+                f3 := rnd.int(0, 2);
+                emit(enc_s(imm_i, r_reg, st_base, f3));
+                if rnd.bool(0.5) then                            -- distance 2: an unrelated ALU op
+                    emit(enc_i("0010011", rnd.int(-2048, 2047), rnd.int(0, N_REG), 4, (st_base mod N_REG) + 1));
+                end if;
+                case rnd.int(0, 4) is
+                    when 0 => f3 := 0;
+                    when 1 => f3 := 1;
+                    when 2 => f3 := 2;
+                    when 3 => f3 := 4;
+                    when others => f3 := 5;
+                end case;
+                emit(enc_i("0000011", imm_i + rnd.int(0, 3), st_base, f3, r_reg));
+            elsif n < ROM_SIZE - 80 then                         -- counted loop, backward branch
+                emit(NOP); emit(NOP); emit(NOP);
+                emit(enc_i("0010011", rnd.int(1, 4), 0, 0, LOOP_REG));                -- addi x30, x0, K
+                n_body := rnd.int(1, 6);
+                for k in 1 to n_body loop
+                    case rnd.int(0, 4) is
+                        when 0 => emit(enc_r(0, r_reg, r_reg, 0, r_reg));
+                        when 1 => emit(enc_i("0010011", rnd.int(-2048, 2047), r_reg, 0, r_reg));
+                        when 2 => emit(enc_s(4 * rnd.int(-500, 500), r_reg, rnd.int(1, N_REG), 2));
+                        when 3 => emit(enc_i("0000011", 4 * rnd.int(-500, 500), rnd.int(1, N_REG), 2, r_reg));
+                        when others => emit(enc_r(0, LOOP_REG, r_reg, 0, rnd.int(1, N_REG)));   -- reads x30
+                    end case;
+                end loop;
+                emit(enc_i("0010011", -1, LOOP_REG, 0, LOOP_REG));                     -- addi x30, x30, -1
+                case rnd.int(0, 2) is                                                  -- back to the body
+                    when 0 => emit(enc_b(-4 * (n_body + 1), 0, LOOP_REG, 1));            -- bne x30, x0
+                    when 1 => emit(enc_b(-4 * (n_body + 1), LOOP_REG, 0, 4));            -- blt x0, x30
+                    when others => emit(enc_b(-4 * (n_body + 1), LOOP_REG, 0, 6));       -- bltu x0, x30
+                end case;
             end if;
         end loop;
 
@@ -308,10 +379,14 @@ begin
         variable last_kind : int_array := (others => 0);     -- 0 ALU, 1 load, 2 PC+4, 3 CSR
         variable idx       : natural := 0;
         variable n_instr   : natural := 0;
+        variable dm        : dmem_t := dmem_init;
+        type st_idx_t is array (0 to DMEM_WORDS - 1) of integer;
+        variable last_st   : st_idx_t := (others => -100);    -- dynamic index of the last store per word
 
         type count_t is record
             r, i, ld, ld_mis, st, st_mis, br_t, br_n, jal, jalr, lui, auipc, csr, csr_ro, ill, x0_wr,
-            dep1, dep2, dep3, ld_use1, ld_use2, csr_use1, link_use, st_data_dep, br_dep1, jalr_dep1 : natural;
+            dep1, dep2, dep3, ld_use1, ld_use2, csr_use1, link_use, st_data_dep, br_dep1, jalr_dep1,
+            ld_stored, st_ld1, st_ld2, back_t, back_n : natural;
         end record;
         variable cnt : count_t := (others => 0);
         type br_array is array (0 to 7) of natural;
@@ -343,8 +418,8 @@ begin
             end case;
         end procedure;
 
-        function load_val(f3 : natural; addr : word_t) return word_t is
-            variable w    : word_t := mem_word(addr);
+        impure function load_val(f3 : natural; addr : word_t) return word_t is
+            variable w    : word_t := dm(dmem_idx(addr));
             variable off  : natural := to_integer(unsigned(addr(1 downto 0)));
             variable size : natural;
             variable v    : word_t := (others => '0');
@@ -430,6 +505,9 @@ begin
                 addr := std_logic_vector(unsigned(a) + unsigned(imm_i));
                 wr_val := load_val(f3, addr); do_wr := true; kind := 1;
                 cnt.ld := cnt.ld + 1;
+                if last_st(dmem_idx(addr)) >= 0 then cnt.ld_stored := cnt.ld_stored + 1; end if;
+                if idx - last_st(dmem_idx(addr)) = 1 then cnt.st_ld1 := cnt.st_ld1 + 1; end if;
+                if idx - last_st(dmem_idx(addr)) = 2 then cnt.st_ld2 := cnt.st_ld2 + 1; end if;
                 if (f3 = 1 or f3 = 5) and addr(0) = '1' then cnt.ld_mis := cnt.ld_mis + 1; end if;
                 if f3 = 2 and addr(1 downto 0) /= "00" then cnt.ld_mis := cnt.ld_mis + 1; end if;
             elsif op = "0100011" then                                     -- store
@@ -441,7 +519,9 @@ begin
                     for i in 0 to size - 1 loop
                         exp_we(off + i) := '1';
                         exp_wd(8 * (off + i) + 7 downto 8 * (off + i)) := b(8 * i + 7 downto 8 * i);
+                        dm(dmem_idx(addr))(8 * (off + i) + 7 downto 8 * (off + i)) := b(8 * i + 7 downto 8 * i);
                     end loop;
+                    last_st(dmem_idx(addr)) := idx;
                     st_q.push(addr & exp_we & exp_wd);
                 else
                     cnt.st_mis := cnt.st_mis + 1;                         -- WE = 0000: invisible
@@ -464,6 +544,9 @@ begin
                 else
                     br_not(f3) := br_not(f3) + 1;
                     cnt.br_n := cnt.br_n + 1;
+                end if;
+                if imm_b(31) = '1' then                                   -- backward (loop end)
+                    if taken then cnt.back_t := cnt.back_t + 1; else cnt.back_n := cnt.back_n + 1; end if;
                 end if;
             elsif op = "1101111" then                                     -- jal
                 wr_val := std_logic_vector(to_unsigned(pc_m + 4, 32)); do_wr := true; kind := 2;
@@ -527,6 +610,11 @@ begin
                 ", csr-use d1 " & integer'image(cnt.csr_use1) & ", link use " & integer'image(cnt.link_use) &
                 ", store data d1 " & integer'image(cnt.st_data_dep) & ", branch operand d1 " & integer'image(cnt.br_dep1) &
                 ", jalr base d1 " & integer'image(cnt.jalr_dep1));
+        tb_info("model memory / loops: loads of stored words " & integer'image(cnt.ld_stored) &
+                ", store->load distance 1/2 " & integer'image(cnt.st_ld1) & "/" & integer'image(cnt.st_ld2) &
+                ", backward branch taken/not " & integer'image(cnt.back_t) & "/" & integer'image(cnt.back_n));
+        tb_check(cnt.ld_stored > 50 and cnt.st_ld1 > 5 and cnt.st_ld2 > 2 and cnt.back_t > 5 and cnt.back_n > 5,
+                 "coverage: store->load through memory or loops were not exercised");
         tb_check(cnt.r > 0 and cnt.i > 0 and cnt.ld_mis > 0 and cnt.st_mis > 0 and cnt.jal > 0 and cnt.jalr > 0 and
                  cnt.lui > 0 and cnt.auipc > 0 and cnt.csr_ro > 0 and cnt.ill > 0 and cnt.x0_wr > 0,
                  "coverage: an instruction class was never executed");

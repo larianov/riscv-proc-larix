@@ -14,13 +14,20 @@ jobs:
       - name: Install node (docs check)
         run: apt-get update -qq && apt-get install -y -qq nodejs > /dev/null
 
-      - name: Unit testbenches (tb_ci_cd)
+      - name: Unit, core and whole-cpu testbenches (tb_ci_cd)
         run: ./tb_ci_cd/run.sh
+
+      - name: UART core regression (ip/uart_vhdl/sim)
+        run: bash ip/uart_vhdl/sim/run_ghdl.sh
+
+      - name: Synthesis check (no latches / multiple drivers)
+        run: sh tb_ci_cd/synth_check.sh
 
       - name: Fibonacci program on full CPU (tb_uni)
         working-directory: tb_uni
         run: |
-          for f in core/flopenrc core/HazardController core/datapath/MuxHazardForwarding core/control/ControlUnit core/datapath/ImmGen core/datapath/PCPlus4 core/datapath/PCTarget core/datapath/MuxJalr core/datapath/ZeroGen core/datapath/Pc_mux core/datapath/alu core/datapath/alu_mux core/datapath/SrcAMux core/datapath/result_mux core/datapath/pc core/datapath/riscvregfile core/control/controlblock core/datapath/CSRblock core/datapath/DataPath core/WriteBlock core/ReadBlock core/core unifiedmem bootrom MMIO Clint ../ip/uart_vhdl/rtl/fifo ../ip/uart_vhdl/rtl/uart_transfer ../ip/uart_vhdl/rtl/uart_tx ../ip/uart_vhdl/rtl/uart_rx ../ip/uart_vhdl/rtl/uart UartBus interselmux ReadDatamux RdselReg cpu; do
+          set -e
+          for f in $(grep -v '^#' ../tb_ci_cd/rtl.list); do
             ghdl -a --std=08 ../rtl/$f.vhd
           done
           ghdl -a --std=08 cpu_fib_tb.vhd
