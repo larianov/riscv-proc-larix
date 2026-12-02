@@ -10,8 +10,7 @@ entity cpu is
         irq     : in  std_logic;
         RezOUT  : out std_logic_vector(31 downto 0);
         tx      : out std_logic;
-        rx      : in std_logic;
-    );
+        rx      : in std_logic);
 end entity cpu;
 
 architecture RTL of cpu is
@@ -30,13 +29,14 @@ architecture RTL of cpu is
     signal MEMRAM        : std_logic_vector(31 downto 0);
     signal MEMROM        : std_logic_vector(31 downto 0);
     signal RDsel_To_Mux  : std_logic_vector(2 downto 0);
-    signal We3_4         : std_logic_vector(3 downto 0);
+    signal WeCLINT         : std_logic_vector(3 downto 0);
     signal Clint_RD      : std_logic_vector(31 downto 0);
     signal mtip_ALARM    : std_logic;
     signal msip_IRQ_SOFT : std_logic;
     signal DefineRead    : std_logic;
+    signal WE_UART       : std_logic;
     signal MEMUART       : std_logic_vector(31 downto 0);
-
+    signal RE_UART       : std_logic;
 begin
     unifiedmem_inst : entity work.unifiedmem
         generic map(
@@ -87,13 +87,14 @@ begin
             PC         => PC_FOR_MMIO,
             address    => rez,
             WE3M_1     => WE3M_1,
-            WE3_2      => open,
+            WE_2      => WE_UART,
             We_3       => open,
-            We3_4      => We3_4,
+            We3_4      => WeCLINT,
             We_5       => open,
             RDsel      => RDsel,
             intersel   => intersel,
-            DefineRead => DefineRead
+            DefineRead => DefineRead,
+            RE_UART    => RE_UART
         );
 
     Clint_inst : entity work.Clint
@@ -102,7 +103,7 @@ begin
             rst           => rst,
             address       => rez(15 downto 0),
             WD            => WD,
-            WE            => We3_4,
+            WE            => WeCLINT,
             RD            => Clint_RD,
             mtip_ALARM    => mtip_ALARM,
             msip_IRQ_SOFT => msip_IRQ_SOFT
@@ -150,9 +151,9 @@ begin
             tx      => tx,
             rx      => rx,
             WD      => WD,
-            RD      => ,
-            WE      => WE,
-            RE      => RE,
+            RD      => MEMUART,
+            WE      => WE_UART,
+            RE      => RE_UART,
             address => rez
         );
     RezOUT <= rez;

@@ -6,7 +6,7 @@
 --        ROM   0x0000_1000..0x0000_1FFF  001  none (read only)
 --        CLINT 0x0200_0000..0x0200_FFFF  100  We3_4 = MemWrite (byte lanes)
 --        PLIC  0x0C00_0000..0x0FFF_FFFF  011  We_3 = any MemWrite bit
---        UART  0x1000_0000..0x1000_00FF  010  WE3_2 = MemWrite (byte lanes)
+--        UART  0x1000_0000..0x1000_00FF  010  WE_2 = any MemWrite bit, RE_UART = DefineRead
 --        GPIO  0x1000_1000               101  We_5 = any MemWrite bit
 --        RAM   0x8000_0000..             000  WE3M_1 = MemWrite (byte lanes)
 --        else                            101  none
@@ -74,7 +74,9 @@ architecture sim of mmio_tb is
 
     signal MemWrite         : std_logic_vector(3 downto 0) := "0000";
     signal PC, addr         : word_t := (others => '0');
-    signal WE3M_1, WE3_2    : std_logic_vector(3 downto 0);
+    signal WE3M_1           : std_logic_vector(3 downto 0);
+    signal WE_2, RE_UART    : std_logic;
+    signal DefineRead       : std_logic := '0';
     signal We_3, We_5       : std_logic;
     signal We3_4            : std_logic_vector(3 downto 0);
     signal RDsel            : std_logic_vector(2 downto 0);
@@ -91,8 +93,9 @@ begin
     watchdog : tb_watchdog(done, 1 ms);
 
     dut : entity work.MMIO
-        port map(MemWrite => MemWrite, PC => PC, address => addr, WE3M_1 => WE3M_1, WE3_2 => WE3_2,
-                 We_3 => We_3, We3_4 => We3_4, We_5 => We_5, RDsel => RDsel, intersel => intersel);
+        port map(MemWrite => MemWrite, PC => PC, address => addr, WE3M_1 => WE3M_1, WE_2 => WE_2,
+                 We_3 => We_3, We3_4 => We3_4, We_5 => We_5, RDsel => RDsel, intersel => intersel,
+                 DefineRead => DefineRead, RE_UART => RE_UART);
     imux : entity work.interselmux
         port map(instr_boot => I_BOOT, instr_ram => I_RAM, S => intersel, instr_R => instr_R);
     rmux : entity work.ReadDatamux
@@ -108,19 +111,20 @@ begin
         type count_array is array (region_t) of natural;
         variable hits : count_array := (others => 0);
 
-        procedure check_data(a : word_t; mw : std_logic_vector(3 downto 0); corrupt : boolean := false) is
+        procedure check_data(a : word_t; mw : std_logic_vector(3 downto 0); corrupt : boolean := false;
+                             rd : std_logic := '0') is
             variable r     : region_t := region_of(a);
             variable any   : std_logic := '0';
             variable e_sel : std_logic_vector(2 downto 0);
             variable e_dat : word_t;
-            variable e_ram, e_uart, e_clint : std_logic_vector(3 downto 0) := "0000";
-            variable e3, e5 : std_logic := '0';
+            variable e_ram, e_clint : std_logic_vector(3 downto 0) := "0000";
+            variable e2, e_re, e3, e5 : std_logic := '0';
         begin
             if mw /= "0000" then any := '1'; end if;
             case r is
                 when R_RAM   => e_sel := "000"; e_dat := D_RAM;   e_ram := mw;
                 when R_ROM   => e_sel := "001"; e_dat := D_ROM;
-                when R_UART  => e_sel := "010"; e_dat := D_UART;  e_uart := mw;
+                when R_UART  => e_sel := "010"; e_dat := D_UART;  e2 := any; e_re := rd;
                 when R_PLIC  => e_sel := "011"; e_dat := D_PLIC;  e3 := any;
                 when R_CLINT => e_sel := "100"; e_dat := D_CLINT; e_clint := mw;
                 when R_GPIO  => e_sel := "101"; e_dat := D_GPIO;  e5 := any;
@@ -129,12 +133,14 @@ begin
             if corrupt then e_sel := not e_sel; end if;
             addr     <= a;
             MemWrite <= mw;
+            DefineRead <= rd;
             wait for C_SETTLE;
             tb_check_equal(RDsel, e_sel, "RDsel at " & to_str(a) & " (" & region_t'image(r) & ")");
             if corrupt then return; end if;
             tb_check_equal(ReadData, e_dat, "ReadData at " & to_str(a));
             tb_check_equal(WE3M_1, e_ram, "WE3M_1 at " & to_str(a) & " MemWrite=" & to_str(mw));
-            tb_check_equal(WE3_2, e_uart, "WE3_2 at " & to_str(a) & " MemWrite=" & to_str(mw));
+            tb_check_equal(WE_2, e2, "WE_2 (UART) at " & to_str(a) & " MemWrite=" & to_str(mw));
+            tb_check_equal(RE_UART, e_re, "RE_UART at " & to_str(a) & " DefineRead=" & to_str(rd));
             tb_check_equal(We_3, e3, "We_3 (PLIC) at " & to_str(a) & " MemWrite=" & to_str(mw));
             tb_check_equal(We3_4, e_clint, "We3_4 (CLINT) at " & to_str(a) & " MemWrite=" & to_str(mw));
             tb_check_equal(We_5, e5, "We_5 (GPIO) at " & to_str(a) & " MemWrite=" & to_str(mw));
@@ -171,7 +177,8 @@ begin
                       std_logic_vector(MAP_T(i).hi), std_logic_vector(MAP_T(i).hi + 1));
             for e in edges'range loop
                 for mw in 0 to 15 loop
-                    check_data(edges(e), std_logic_vector(to_unsigned(mw, 4)));
+                    check_data(edges(e), std_logic_vector(to_unsigned(mw, 4)), rd => '0');
+                    check_data(edges(e), std_logic_vector(to_unsigned(mw, 4)), rd => '1');
                 end loop;
                 check_fetch(edges(e));
             end loop;
@@ -191,7 +198,7 @@ begin
             else
                 a := unsigned(rnd.slv(32));
             end if;
-            check_data(std_logic_vector(a), rnd.slv(4));
+            check_data(std_logic_vector(a), rnd.slv(4), rd => rnd.slv(1)(0));
             check_fetch(std_logic_vector(a));
         end loop;
         tb_set_verbose(true);
