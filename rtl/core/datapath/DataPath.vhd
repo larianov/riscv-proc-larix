@@ -103,6 +103,7 @@ architecture RTL of DataPath is
     signal CSR_RES_M             : std_logic_vector(31 downto 0);
     signal CSR_RES_W             : std_logic_vector(31 downto 0);
     signal DefineReadE           : std_logic;
+    signal w_DATA                : std_logic_vector(31 downto 0);
     
 begin
     MuxHazardForwarding_inst_A : entity work.MuxHazardForwarding
@@ -395,7 +396,7 @@ begin
         port map(
             clk                => clk,
             rst                => rst,
-            w_DATA             => INPUT_SRC_ARD,
+            w_DATA             => w_DATA,
             mtvec_handler_addr => mtvec_handler_addr,
             mepc_ret_addr_in   => PCE,
             mepc_ret_addr_out  => mepc_ret_addr,
@@ -678,6 +679,7 @@ begin
     StallF       <= not StallFT;
     ValidE       <= '1' when instrE /= zeros else '0';
     StallD       <= not StallDT;
+    w_DATA       <= INPUT_SRC_ARD when instrE(14) = '0' else (31 downto 5 => '0') &  instrE(19 downto 15);
     FlushE_C     <= FlushE;
 end architecture RTL;
 

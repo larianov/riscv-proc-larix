@@ -2,7 +2,9 @@
 -- unifiedmem_tb : self-checking testbench for unifiedmem (RAM, code + data)
 --
 -- Spec: README "unifiedmem" + "Boot and memory map".
---   F1 initial contents = the hex file (one word per line), rest 0
+--   F1 no preload (unifiedmem has no init file any more: the program is written through the
+--      store port, by a loader / the testbench): every word reads 0 after power-up, like an
+--      FPGA block RAM without an init file
 --   F2 instr_out (by PC) and RD (by address) are synchronous (registered) reads of the same
 --      array: each rising edge loads the word at the PC / address present before the edge;
 --      between edges both outputs hold
@@ -13,7 +15,7 @@
 --   Read-during-write (same edge, same word): not specified, so both the old and the new word
 --      are accepted on both ports (anything else, e.g. a half-merged word, is an error)
 --
--- Checking: shadow array loaded by the testbench from the same file, updated lane by lane.
+-- Checking: shadow array (all 0 at start), updated lane by lane.
 -- wD is 'X' while WE = 0000, so sampling it at the wrong time is visible.
 -- Stimulus: every WE combination at fixed and random words, random reads on both ports.
 -- E1 wrong prediction must be caught.
@@ -21,13 +23,11 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-use std.textio.all;
 use work.tb_pkg.all;
 
 entity unifiedmem_tb is
     generic(
         G_SEED   : positive := 1;
-        G_FILE   : string   := "program.hex";
         G_N_RAND : natural  := 3000;
         G_INJECT : boolean  := true
     );
@@ -40,22 +40,6 @@ architecture sim of unifiedmem_tb is
     constant C_TCO    : time := 1 ns;
     constant RAM_BASE : unsigned(31 downto 0) := x"80000000";
     type mem_t is array (0 to C_SIZE - 1) of word_t;
-
-    impure function load_hex(name : string) return mem_t is
-        file f     : text open read_mode is name;
-        variable l : line;
-        variable m : mem_t := (others => (others => '0'));
-        variable n : natural := 0;
-    begin
-        while not endfile(f) and n < C_SIZE loop
-            readline(f, l);
-            if l'length > 0 then
-                hread(l, m(n));
-                n := n + 1;
-            end if;
-        end loop;
-        return m;
-    end function;
 
     signal clk   : std_logic;
     signal run   : boolean := true;
@@ -73,11 +57,11 @@ begin
     watchdog : tb_watchdog(done, 10 ms);
 
     dut : entity work.unifiedmem
-        generic map(file_S => G_FILE, size => C_SIZE)
+        generic map(size => C_SIZE)
         port map(PC => PC, instr_out => instr, clk => clk, address => addr, wD => wD, WE => WE, RD => RD);
 
     stimulus : process
-        variable model : mem_t := load_hex(G_FILE);
+        variable model : mem_t := (others => (others => '0'));
         variable n_we  : natural := 0;
         variable we_seen : std_logic_vector(15 downto 0) := (others => '0');
 
@@ -155,16 +139,23 @@ begin
         variable a : word_t;
     begin
         rnd.seed(G_SEED);
-        tb_info("unifiedmem_tb seed=" & integer'image(G_SEED) & " file=" & G_FILE);
+        tb_info("unifiedmem_tb seed=" & integer'image(G_SEED));
         wait until falling_edge(clk);             -- every operation starts mid-cycle
 
-        tb_info("T1: preloaded contents on both ports, wraparound, base ignored");
-        tb_check_equal(model(0), x"00500093", "program.hex word 0");
+        tb_info("T1: power-up contents (all 0) on both ports, wraparound, base ignored");
         for i in 0 to C_SIZE - 1 loop
             read_check(ram(4 * i), ram(4 * (C_SIZE - 1 - i)));
         end loop;
         read_check(ram(4 * C_SIZE), x"00000000");          -- wraps to word 0; address without base
         read_check(x"00000004", ram(4 * C_SIZE + 5));      -- byte offset ignored
+        tb_info("T1b: fill every word through the data port (what a loader does), read back");
+        for i in 0 to C_SIZE - 1 loop
+            write_mem(ram(4 * i), rnd.slv(32), "1111");
+        end loop;
+        for i in 0 to C_SIZE - 1 loop
+            read_check(ram(4 * i), ram(4 * (C_SIZE - 1 - i)));
+        end loop;
+        read_check(ram(4 * C_SIZE + 4), ram(4 * C_SIZE + 8));   -- wraparound with distinct words
 
         tb_info("T2: every WE combination on one word");
         for e in 0 to 15 loop

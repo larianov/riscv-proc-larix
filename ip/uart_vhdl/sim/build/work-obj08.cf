@@ -1,0 +1,28 @@
+v 4
+file / "/home/luk/Projects/fpga_quartus/riscv/ip/uart_vhdl/sim/tb/tb_uart.vhd" "28e208207d50ad0211716ab73c04aea284612c54" "20261203122512.356":
+  entity tb_uart at 19( 936) + 0 on 27;
+  architecture sim of tb_uart at 47( 1932) + 0 on 28;
+file / "/home/luk/Projects/fpga_quartus/riscv/ip/uart_vhdl/sim/tb/uart_bfm_pkg.vhd" "9f6acc5b4ef745536331eb24542fa77ed51cc97b" "20261203122512.346":
+  package uart_bfm_pkg at 11( 658) + 0 on 23 body;
+  package body uart_bfm_pkg at 62( 2548) + 0 on 24;
+file / "/home/luk/Projects/fpga_quartus/riscv/ip/uart_vhdl/rtl/uart.vhd" "e69639a23adee9ce2ea3bc4b8fb7a962c4050a72" "20261203122512.339":
+  entity uart at 1( 0) + 0 on 19;
+  architecture rtl of uart at 38( 1176) + 0 on 20;
+file / "/home/luk/Projects/fpga_quartus/riscv/ip/uart_vhdl/rtl/uart_tx.vhd" "987ae01aca38cbe7e827c404ab8fcdf74d6be786" "20261203122512.331":
+  entity uart_tx at 1( 0) + 0 on 15;
+  architecture rtl of uart_tx at 28( 745) + 0 on 16;
+file / "/home/luk/Projects/fpga_quartus/riscv/ip/uart_vhdl/rtl/fifo.vhd" "10688c3e612e45d09b92123af0a6f32416e6275e" "20261203122512.324":
+  entity fifo at 1( 0) + 0 on 11;
+  architecture rtl of fifo at 33( 709) + 0 on 12;
+file / "/home/luk/Projects/fpga_quartus/riscv/ip/uart_vhdl/rtl/uart_transfer.vhd" "b4c1f9976c7605c44275c83de517d03851f60e8e" "20261203122512.328":
+  entity uart_transfer at 1( 0) + 0 on 13;
+  architecture rtl of uart_transfer at 23( 511) + 0 on 14;
+file / "/home/luk/Projects/fpga_quartus/riscv/ip/uart_vhdl/rtl/uart_rx.vhd" "4295c77fea885a8e9b5ed19f3c09d7814b72ebda" "20261203122512.335":
+  entity uart_rx at 1( 0) + 0 on 17;
+  architecture rtl of uart_rx at 31( 921) + 0 on 18;
+file / "/home/luk/Projects/fpga_quartus/riscv/ip/uart_vhdl/sim/tb/tb_util_pkg.vhd" "192d6c3ba6e196eb0795488ce12709102c269a2f" "20261203122512.343":
+  package tb_util_pkg at 8( 439) + 0 on 21 body;
+  package body tb_util_pkg at 60( 2456) + 0 on 22;
+file / "/home/luk/Projects/fpga_quartus/riscv/ip/uart_vhdl/sim/tb/tb_fifo.vhd" "1f45f20c16a33d42431846dbfa17a56dec7cec83" "20261203122512.351":
+  entity tb_fifo at 13( 677) + 0 on 25;
+  architecture sim of tb_fifo at 33( 1232) + 0 on 26;

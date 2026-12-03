@@ -20,7 +20,9 @@
 --   F6 the pins never carry 'X' (no contention: the tb only drives pins whose OE is 0)
 --
 -- Program: cpu_periph/prog.s (assembled into cpu_periph/hex.hex by cpu_periph/build.sh; the
--- simulation runs in cpu_periph/, so unifiedmem / bootrom load its hex.hex / boot.hex).
+-- simulation runs in cpu_periph/, so bootrom loads its boot.hex). The RAM has no init file:
+-- during reset the testbench writes hex.hex into it through the cpu's own store path (core
+-- rez / WD / WE forced -> MMIO -> WE3M_1 -> unifiedmem), as a loader would.
 -- Every result is stored to the unmapped mailbox 0x7FFF_FFFC; small marker words tell the
 -- testbench where the program is (it then checks / drives pins, sends rx bytes, raises irq).
 -- Checking: the mailbox store stream (core store port, read with VHDL-2008 external names: the
@@ -33,6 +35,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
+use std.textio.all;
 use work.tb_pkg.all;
 use work.uart_bfm_pkg.all;
 
@@ -189,6 +192,34 @@ begin
     end process;
 
     stimulus : process
+        alias st_a  is <<signal .cpu_periph_tb.dut.rez : std_logic_vector(31 downto 0)>>;
+        alias st_we is <<signal .cpu_periph_tb.dut.WE  : std_logic_vector(3 downto 0)>>;
+        alias st_d  is <<signal .cpu_periph_tb.dut.WD  : std_logic_vector(31 downto 0)>>;
+
+        -- hex file (one word per line) -> RAM from 0x8000_0000, one sw per cycle while rst = 1
+        procedure load_ram(name : string) is
+            file f     : text open read_mode is name;
+            variable l : line;
+            variable w : word_t;
+            variable n : natural := 0;
+        begin
+            while not endfile(f) loop
+                readline(f, l);
+                if l'length > 0 then
+                    hread(l, w);
+                    wait until falling_edge(clk);
+                    st_a  <= force std_logic_vector(x"80000000" + to_unsigned(4 * n, 32));
+                    st_d  <= force w;
+                    st_we <= force "1111";
+                    n := n + 1;
+                end if;
+            end loop;
+            wait until falling_edge(clk);
+            st_a <= release; st_d <= release; st_we <= release;
+            tb_info("loaded " & integer'image(n) & " words of " & name & " into RAM");
+            tb_check(n > 100, name & " has too few words");
+        end procedure;
+
         procedure wait_mbox(n : natural; what : string; max_time : time := 2 ms) is
         begin
             if mbox_n < n then
@@ -217,6 +248,7 @@ begin
     begin
         rnd.seed(G_SEED);
         tb_info("cpu_periph_tb seed=" & integer'image(G_SEED));
+        load_ram("hex.hex");                          -- rst = 1 since time 0
         for k in 1 to 5 loop wait until rising_edge(clk); end loop;
         rst <= '0' after C_TCO;
 

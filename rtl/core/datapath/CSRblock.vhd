@@ -33,7 +33,8 @@ architecture RTL of CSRblock is
     signal mepc_ret_addr_out_Saved  : std_logic_vector(31 downto 0);
     signal mtvec_handler_addr_Saved : std_logic_vector(31 downto 0);
     signal MCAUSE_S                 : std_logic_vector(31 downto 0);
-
+    signal Fin_Irq_Temp             : std_logic;
+    
 begin
     clockDriver : process(clk)
         variable temp_input : std_logic_vector(31 downto 0) := (others => '0');
@@ -53,12 +54,16 @@ begin
                     MPIE                    <= MIE_R;
                     mepc_ret_addr_out_Saved <= mepc_ret_addr_in;
                     MIE_R                   <= '0';
-                    if irq_ext = '1' and MEIE_R = '1' then
-                        MCAUSE_S <= x"8000000B";
-                    elsif msip_IRQ_SOFT = '1' and MSIE = '1' then
-                        MCAUSE_S <= x"80000003";
-                    else
-                        MCAUSE_S <= x"80000007";
+                    if(Fin_Irq_Temp = '1') then
+                        if irq_ext = '1' and MEIE_R = '1' then
+                            MCAUSE_S <= x"8000000B";
+                        elsif msip_IRQ_SOFT = '1' and MSIE = '1' then
+                            MCAUSE_S <= x"80000003";
+                        else
+                            MCAUSE_S <= x"80000007";
+                        end if;
+                    else 
+                        MCAUSE_S <= x"0000000B";
                     end if;
                 elsif MRET = '1' then
                     MPIE  <= '1';
@@ -126,6 +131,7 @@ begin
     CSR_RES            <= oldDATA;
     mepc_ret_addr_out  <= mepc_ret_addr_out_Saved;
     mtvec_handler_addr <= mtvec_handler_addr_Saved;
-    Fin_Irq            <= '1' when (MIE_R = '1') and ((MEIE_R = '1' and irq_ext = '1') or (mtip_ALARM = '1' and MTIE = '1') or (msip_IRQ_SOFT = '1' and MSIE = '1')) else '0';
+    Fin_Irq_Temp       <= '1' when (MIE_R = '1') and ((MEIE_R = '1' and irq_ext = '1') or (mtip_ALARM = '1' and MTIE = '1') or (msip_IRQ_SOFT = '1' and MSIE = '1')) else '0';
+    Fin_Irq            <= Fin_Irq_Temp;
 end architecture RTL;
 

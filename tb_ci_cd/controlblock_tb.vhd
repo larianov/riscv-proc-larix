@@ -5,8 +5,11 @@
 -- (5 stages F D E M W, stage registers with synchronous reset and flush):
 --   F1 decode outputs of the instruction in D (instrD), combinational, = README table:
 --      RegWrite ASrc BSrc Illegal ImmSrc Result_Src alu_control CSWrite CSRop JalrReg
---   F2 TRAP = irq_From_Csr and ValidE (no trap on a bubble in E). irq_From_Csr is the CSR
---      block's "interrupt pending and enabled" (mstatus.MIE / mie masking is csrblock_tb's job)
+--   F2 TRAP = (irq_From_Csr and ValidE) or (ecall in E). irq_From_Csr is the CSR block's
+--      "interrupt pending and enabled" (mstatus.MIE / mie masking is csrblock_tb's job); no
+--      interrupt trap on a bubble in E. An ecall moves D -> E like a branch, a FlushE turns it
+--      into a bubble (an ecall on the wrong path must not trap), and it traps in E whatever
+--      irq_From_Csr is (the CSR block picks mcause)
 --   F3 branch / jump / mret of an instruction move D -> E on each rising edge; FlushE turns the
 --      E stage into a bubble; the branch decision is made in E with the E-stage Zero input:
 --      beq on Zero = 1, bne on Zero = 0, blt/bltu when slt = 1 (Zero = 0), bge/bgeu when
@@ -16,7 +19,7 @@
 --   F6 Mem_Write = MemWrite of the instruction in M: D -> E -> M, cleared by FlushE (into E) and
 --      FlushM (into M, trap cancels the instruction in E)
 --   F7 synchronous reset empties E and M (PCsrc 00, Mem_Write 0, MRET 0), also mid-run
---   F8 an illegal instruction never jumps or stores
+--   F8 an illegal instruction never jumps, stores or traps (ebreak, sret, ...)
 -- Checking: reference decode from riscv_ref_pkg (README table), branch decision written as an
 -- explicit per-instruction table (not the RTL's xor formula), a 2-register E/M model.
 -- Every cycle: inputs driven C_TCO after the rising edge, all outputs checked before the next one.
@@ -72,17 +75,18 @@ begin
     stimulus : process
         -- E / M stage model: what the control path must remember about older instructions
         type stage_t is record
-            branch, jump, mret, memwrite : std_logic;
+            branch, jump, mret, memwrite, ecall : std_logic;
             f3   : natural;
             w    : word_t;
         end record;
-        constant BUBBLE : stage_t := ('0', '0', '0', '0', 0, x"00000000");
+        constant BUBBLE : stage_t := ('0', '0', '0', '0', '0', 0, x"00000000");
         variable e_st     : stage_t := BUBBLE;
         variable m_wr     : std_logic := '0';
 
         type count_array is array (0 to 3) of natural;
         variable pcsrc_hits : count_array := (others => 0);
         variable n_mw, n_mw_flushE, n_mw_flushM, n_trap_bubble, n_rst_mid, n_br_e : natural := 0;
+        variable n_ecall_trap, n_ecall_flushed, n_ecall_irq : natural := 0;
 
         -- is a branch/jump in E taken? (README "Branch taken", stated per instruction)
         function taken(s : stage_t; z : std_logic) return boolean is
@@ -102,10 +106,10 @@ begin
         procedure cycle(w : word_t; z, i, v, fe, fm, r : std_logic;
                         corrupt_pc, corrupt_mw : boolean := false) is
             variable c        : ctl_t := ref_decode(w);
-            variable trap_e   : std_logic := i and v;
+            variable trap_e   : std_logic := (i and v) or e_st.ecall;
             variable exp_pc   : std_logic_vector(1 downto 0);
             variable exp_mw   : std_logic;
-            variable exp, got : std_logic_vector(21 downto 0);
+            variable exp, got : std_logic_vector(22 downto 0);
         begin
             instrD <= w; zero <= z; irq_From_Csr <= i; ValidE <= v;
             FlushE <= fe; FlushM <= fm; rst <= r;
@@ -123,10 +127,14 @@ begin
             end if;
             if v = '0' and i = '1' then n_trap_bubble := n_trap_bubble + 1; end if;
             if e_st.branch = '1' then n_br_e := n_br_e + 1; end if;
+            if e_st.ecall = '1' then
+                n_ecall_trap := n_ecall_trap + 1;
+                if i = '1' and v = '1' then n_ecall_irq := n_ecall_irq + 1; end if;
+            end if;
             exp_mw := m_wr;
             if corrupt_pc then exp_pc := not exp_pc; end if;
             if corrupt_mw then exp_mw := not exp_mw; end if;
-            tb_check_equal(TRAP, trap_e, "TRAP irq_From_Csr/ValidE=" & to_str(i) & to_str(v));
+            tb_check_equal(TRAP, trap_e, "TRAP irq_From_Csr/ValidE=" & to_str(i) & to_str(v) & " E instr=" & to_str(e_st.w));
             tb_check_equal(PCsrc, exp_pc, "PCsrc, E instr=" & to_str(e_st.w) & " zero=" & to_str(z) & " trap=" & to_str(trap_e));
             tb_check_equal(MRET, e_st.mret, "MRET, E instr=" & to_str(e_st.w));
             tb_check_equal(Mem_Write, exp_mw, "Mem_Write (store in M)");
@@ -135,12 +143,13 @@ begin
             -- F1: decode of the D-stage instruction (Branch / Jump / MemWrite / MRET are not
             -- D-stage outputs here: they are checked through PCsrc / Mem_Write / MRET later)
             got := RegWrite & ASrc & BSrc & Illegal & '-' & ImmSrc & '-' & Result_Src &
-                   alu_control & CSWrite & CSRop & '-' & JalrReg & '-';
+                   alu_control & CSWrite & CSRop & '-' & JalrReg & '-' & '-';
             exp := pack(c);
-            exp(16) := '-';    -- Branch
-            exp(12) := '-';    -- MemWrite
-            exp(2)  := '-';    -- MRET
-            exp(0)  := '-';    -- Jump
+            exp(17) := '-';    -- Branch
+            exp(13) := '-';    -- MemWrite
+            exp(3)  := '-';    -- MRET
+            exp(1)  := '-';    -- Jump
+            exp(0)  := '-';    -- Ecall (checked through TRAP / PCsrc in E)
             tb_check(std_match(got, exp),
                      "decode instrD=" & to_str(w) & LF &
                      "        fields " & CTL_FIELDS & LF &
@@ -161,9 +170,10 @@ begin
                 end if;
                 if fe = '1' then
                     if c.MemWrite = '1' then n_mw_flushE := n_mw_flushE + 1; end if;
+                    if c.Ecall = '1' then n_ecall_flushed := n_ecall_flushed + 1; end if;
                     e_st := BUBBLE;
                 else
-                    e_st := (c.Branch, c.Jump, c.MRET, c.MemWrite, to_integer(unsigned(w(14 downto 12))), w);
+                    e_st := (c.Branch, c.Jump, c.MRET, c.MemWrite, c.Ecall, to_integer(unsigned(w(14 downto 12))), w);
                 end if;
             end if;
         end procedure;
@@ -203,10 +213,16 @@ begin
             x"30083073",   -- csrrc
             x"30003073",   -- csrrc rs1=x0
             x"30200073",   -- mret
-            x"00000073",   -- ecall: illegal
+            x"00000073",   -- ecall: traps in E
             x"00100073",   -- ebreak: illegal
-            x"3005D073",   -- csrrwi: illegal
-            x"0000000F",   -- fence: illegal
+            x"10500073",   -- wfi: no-op
+            x"10200073",   -- sret: illegal
+            x"3005D073",   -- csrrwi mstatus, 11
+            x"3047E5F3",   -- csrrsi x11, mie, 15
+            x"30007673",   -- csrrci x12, mstatus, 0: read only
+            x"0FF0000F",   -- fence: no-op
+            x"0000100F",   -- fence.i: no-op
+            x"0000200F",   -- MISC-MEM funct3 = 2: illegal
             x"0020B023",   -- store funct3 = 3: illegal, must not store
             x"FFFFFFFF");  -- garbage
         variable w : word_t;
@@ -230,6 +246,16 @@ begin
                 quiet(x"00000013");                                                           -- example now in M
             end loop;
         end loop;
+
+        tb_info("T1b: ecall: trap in E even with ValidE = 0 / irq = 1, flushed ecall does not trap");
+        quiet(x"00000073");
+        cycle(x"00000013", '0', '0', '0', '0', '0', '0');      -- ecall in E, ValidE = 0: still traps
+        quiet(x"00000073");
+        cycle(x"00000013", '0', '1', '1', '1', '1', '0');      -- ecall in E with an irq: one trap
+        cycle(x"00000073", '0', '0', '1', '1', '0', '0');      -- ecall in D flushed into E (wrong path)
+        quiet(x"00000013");                                    -- bubble in E: no trap
+        quiet(x"00000073"); quiet(x"00000073");                -- back to back
+        quiet(x"00000013"); quiet(x"00000013");
 
         tb_info("T2: back-to-back stores / branches / mret, flushes on the way");
         quiet(x"0020A423"); quiet(x"0020A423"); quiet(x"00000463", '1'); quiet(x"30200073");
@@ -257,7 +283,7 @@ begin
         for k in 1 to G_N_RAND loop
             w := rnd.slv(32);
             if rnd.bool(0.8) then   -- bias towards valid opcodes
-                case rnd.int(0, 9) is
+                case rnd.int(0, 11) is
                     when 0 => w(6 downto 0) := "0110011";
                     when 1 => w(6 downto 0) := "0010011";
                     when 2 => w(6 downto 0) := "0000011";
@@ -267,6 +293,8 @@ begin
                     when 6 => w(6 downto 0) := "1100111"; w(14 downto 12) := "000";
                     when 7 => w(6 downto 0) := "0110111";
                     when 8 => w := x"30200073";
+                    when 9 => w := x"00000073";                                  -- ecall
+                    when 10 => w(6 downto 0) := "0001111";                       -- fence / fence.i / illegal
                     when others => w(6 downto 0) := "1110011";
                 end case;
             end if;
@@ -282,12 +310,15 @@ begin
                 integer'image(pcsrc_hits(1)) & "/" & integer'image(pcsrc_hits(2)) & "/" &
                 integer'image(pcsrc_hits(3)) & ", stores reaching M " & integer'image(n_mw) &
                 ", store flushed into E/M " & integer'image(n_mw_flushE) & "/" & integer'image(n_mw_flushM) &
-                ", irq on a bubble " & integer'image(n_trap_bubble) & ", reset mid-run " & integer'image(n_rst_mid));
+                ", irq on a bubble " & integer'image(n_trap_bubble) & ", reset mid-run " & integer'image(n_rst_mid) &
+                ", ecall traps " & integer'image(n_ecall_trap) & " (with irq " & integer'image(n_ecall_irq) &
+                "), ecall flushed " & integer'image(n_ecall_flushed));
         for k in 0 to 3 loop
             tb_check(pcsrc_hits(k) > 0, "coverage: PCsrc value " & integer'image(k) & " never produced");
         end loop;
         tb_check(n_mw > 0 and n_mw_flushE > 0 and n_mw_flushM > 0 and n_trap_bubble > 0 and n_rst_mid > 0 and n_br_e > 0,
                  "coverage: a pipeline case was never produced");
+        tb_check(n_ecall_trap > 0 and n_ecall_flushed > 0 and n_ecall_irq > 0, "coverage: ecall cases");
 
         if G_INJECT then
             quiet(x"008000EF");                       -- jal now in E

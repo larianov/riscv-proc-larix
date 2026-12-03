@@ -1,0 +1,30 @@
+          0 ns  [INFO ]  tb_fifo: depth 1, width 8, threshold 0, force_wrap 1, seed 4
+         10 ns  [INFO ]  ==================== reset ====================
+         40 ns  [INFO ]  ==================== directed_corners ====================
+        130 ns  [INFO ]  ==================== random_fill_heavy ====================
+     200130 ns  [INFO ]  ==================== random_drain_heavy ====================
+     400130 ns  [INFO ]  ==================== random_balanced ====================
+     600130 ns  [INFO ]  ==================== random_burst ====================
+     800130 ns  [INFO ]  ==================== reset_during_traffic ====================
+Test summary:
+    PASS  reset
+    PASS  directed_corners
+    PASS  random_fill_heavy
+    PASS  random_drain_heavy
+    PASS  random_balanced
+    PASS  random_burst
+    PASS  reset_during_traffic
+    cover full_reached = 40194
+    cover push_rejected = n/a
+    cover wrap_overwrite = 15018
+    cover pop_empty = 15151
+    cover push_pop_empty = 14529
+    cover push_pop_full = 14991
+    cover push_pop_partial = n/a
+    cover threshold_rise = 4464
+    cover threshold_fall = 4463
+     800200 ns  [INFO ]  Cycles : 80013
+     800200 ns  [INFO ]  Checks : 480099
+     800200 ns  [INFO ]  Errors : 0
+     800200 ns  [INFO ]  TEST PASSED
+simulation finished @800210ns

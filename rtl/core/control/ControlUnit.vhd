@@ -22,13 +22,15 @@ entity ControlUnit is
         MRET        : out std_logic;
         JalrReg     : out std_logic;
         Jump        : out std_logic;
-        DefineRead  : out std_logic
+        DefineRead  : out std_logic;
+        rs2         :in std_logic_vector(4 downto 0);
+        Ecall       : out STD_LOGIC
     );
 end entity ControlUnit;
 
 architecture RTL of ControlUnit is
 begin
-    asunit : process(opcode, funct3, funct7, rs1) is
+    asunit : process(opcode, funct3, funct7, rs1, rs2) is
     begin
         Illegal     <= '0';
         RegWrite    <= '0';
@@ -45,6 +47,7 @@ begin
         DefineRead  <= '0';
         CSRwrite    <= '0';
         CSRop       <= (others => '0');
+        Ecall       <= '0';
         if opcode = "0110011" then      -- R
             BSrc <= '0';
             if funct3 = "000" then      -- ADD / SUB
@@ -212,25 +215,39 @@ begin
             else
                 ASrc <= "01";           -- AUIPC
             end if;
-        elsif opcode = "1110011" then   -- SYSTEM (CSR, MRET)
+        elsif opcode = "0001111" then --fence
+            if funct3 /= "001" and funct3 /= "000" then
+                    Illegal <= '1';                
+            end if;
+        elsif opcode = "1110011" then   -- SYSTEM (CSR, MRET, WFI, ECALL)
             if funct3 = "000" and funct7 = "0011000" then -- MRET
                 MRET <= '1';
             else
                 RegWrite   <= '1';
                 Result_Src <= "11";
-                if funct3 = "001" then  -- CSRRW
+                if funct3 = "001" or funct3 = "101" then  -- CSRRW
                     CSRwrite <= '1';
                     CSRop    <= "01";
-                elsif funct3 = "010" then -- CSRRS 
+                elsif funct3 = "010" or funct3 = "110" then -- CSRRS 
                     CSRop <= "10";
                     if TO_INTEGER(UNSIGNED(rs1)) /= 0 then
                         CSRwrite <= '1';
                     end if;
-                elsif funct3 = "011" then -- CSRRC 
+                elsif funct3 = "011" or funct3 = "111" then -- CSRRC 
                     if TO_INTEGER(UNSIGNED(rs1)) /= 0 then
                         CSRwrite <= '1';
                     end if;
                     CSRop <= "11";
+                elsif funct3 = "000" then --wfi
+                    RegWrite <= '0';
+                    Result_Src <= "00";
+                    if funct7 = "0001000" and rs2 = "00101" and rs1 = "00000" then
+                        null;
+                    elsif(funct7 = "0000000" and rs1 = "00000" and rs2 = "00000") then --Ecall
+                       Ecall <= '1'; 
+                    else    
+                        Illegal <= '1';
+                    end if;
                 else
                     RegWrite   <= '0';
                     Result_Src <= (others => '0');

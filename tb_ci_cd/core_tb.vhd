@@ -8,7 +8,13 @@
 -- core_irq_tb), so mie.MEIE/MTIE/MSIE (bits 11/7/3) are plain read/write bits.
 --   F1 every supported instruction does what RV32I says: R-type, I-type ALU, lui, auipc,
 --      lb lh lw lbu lhu, sb sh sw, beq bne blt bge bltu bgeu, jal, jalr (bit 0 cleared),
---      csrrw csrrs csrrc (csrrs/csrrc with rs1 = x0 only read)
+--      csrrw csrrs csrrc (csrrs/csrrc with rs1 = x0 only read), csrrwi csrrsi csrrci (write
+--      value = zimm, the 5-bit rs1 field zero-extended; csrrsi/csrrci with zimm = 0 only read),
+--      fence / fence.i / wfi as no-ops
+--   F12 ecall (privileged spec): traps in program order, the instruction before it completes,
+--      the ones after it do not; mepc <- PC of the ecall, mcause <- 0x0000_000B, MPIE <- MIE,
+--      MIE <- 0, PC <- mtvec; mret: PC <- mepc, MIE <- MPIE, MPIE <- 1. An ecall skipped by a
+--      taken branch / jump (wrong path) never traps.
 --   F2 misaligned lh/lhu/lw read 0; misaligned sh/sw write nothing (WE = 0000)
 --   F3 store interface: when WE /= 0000, rez = byte address, WE = exactly the stored byte
 --      lanes, each enabled lane of WD carries the right byte of rs2; no other cycle stores
@@ -30,10 +36,13 @@
 -- Not checked here: the Illegal flag (decode-stage signal, also set for bubbles; covered by
 -- controlblock_tb), rez outside store cycles, the per-cycle PC (speculative fetch).
 --
--- Program (random per seed): prologue sets x1..x15 to random values and x31 = 0x1000 (jalr
--- base, never a destination); body of random instructions on x0..x15 with forward branches/
--- jumps only, so it always terminates; epilogue "sw xN, 4N(x0)" for N = 1..31 dumps every
--- register on the store port (black-box final state); halt "beq x0, x0, 0".
+-- Program (random per seed): prologue sets x1..x15 to random values, x31 = 0x1000 (jalr
+-- base, never a destination) and mtvec = the ecall handler; body of random instructions on
+-- x0..x15 with forward branches/jumps only, so it always terminates; epilogue "sw xN, 4N(x0)"
+-- for N = 1..31 dumps every register on the store port (black-box final state); halt
+-- "beq x0, x0, 0". The ecall handler (after the halt) reads mstatus / mcause / mepc into
+-- x27 / x28 / x29 (register writes, so checked), writes mepc + 4 back and returns with mret.
+-- x27..x29 are never random operands, and random CSR writes leave mtvec alone (it is only read).
 -- Data memory: 256 words (byte address mod 1 KiB), initialised with a hash of the address; stores
 -- change it (synchronous, byte lanes), so random loads often read stored data. The ISA model keeps
 -- its own copy. Store -> load pairs through the same base (distance 1 / 2, offsets 0..3 for lane
@@ -69,6 +78,9 @@ architecture sim of core_tb is
     constant BASE_REG : natural := 31;           -- holds BASE, jalr base register
     constant N_REG    : natural := 15;           -- random instructions use x0..x15
     constant LOOP_REG : natural := 30;           -- loop counter, never a random operand
+    constant HANDLER_I : natural := ROM_SIZE - 8;  -- ecall handler: ROM word index
+    constant HANDLER  : natural := BASE + 4 * HANDLER_I;
+    constant ECALL_W  : word_t := x"00000073";
     constant DMEM_WORDS : natural := 256;        -- data memory: byte address mod 1 KiB
     constant NOP      : word_t := x"00000013";
     constant HALT_W   : word_t := x"00000063";   -- beq x0, x0, 0
@@ -203,15 +215,16 @@ begin
         variable st_base, n_body : natural;
         variable imm_i : integer;
         type csr_array is array (natural range <>) of std_logic_vector(11 downto 0);
-        constant CSRS : csr_array := (x"300", x"304", x"305", x"341", x"342", x"344", x"340");
+        -- mtvec (0x305) is not written at random (the ecall handler must stay reachable)
+        constant CSRS : csr_array := (x"300", x"304", x"341", x"342", x"344", x"340");
         type word_array is array (natural range <>) of word_t;
         constant ILLEGALS : word_array := (
-            x"0000000F",  -- fence
-            x"00000073",  -- ecall
             x"00100073",  -- ebreak
-            x"3005D073",  -- csrrwi
-            x"30516073",  -- csrrsi
-            x"30517073",  -- csrrci
+            x"10200073",  -- sret
+            x"00200073",  -- uret
+            x"00008073",  -- ecall encoding with rs1 = 1
+            x"12000073",  -- sfence.vma
+            x"0000200F",  -- MISC-MEM funct3 = 2
             x"00004073",  -- SYSTEM funct3 = 4
             x"02208133",  -- mul (funct7 = 1)
             x"40209133",  -- sll with funct7 = 0x20
@@ -229,6 +242,12 @@ begin
             x"FFFFFFFF",  -- all ones
             x"0000002B",  -- custom opcode
             x"00000057"); -- vector opcode
+        constant NOPS_SYS : word_array := (
+            x"0FF0000F",  -- fence iorw, iorw
+            x"0330000F",  -- fence rw, rw
+            x"8330000F",  -- fence.tso
+            x"0000100F",  -- fence.i
+            x"10500073"); -- wfi
 
         impure function r_reg return natural is
         begin
@@ -248,10 +267,13 @@ begin
             emit(enc_i("0010011", rnd.int(-2048, 2047), r, 0, r));
         end loop;
         emit(enc_u(BASE / 4096, BASE_REG, "0110111"));
+        emit(enc_u((HANDLER + 2048) / 4096, 29, "0110111"));                      -- x29 = handler
+        emit(enc_i("0010011", HANDLER - 4096 * ((HANDLER + 2048) / 4096), 29, 0, 29));
+        emit(enc_csr(x"305", 29, 1, 0));                                           -- csrrw x0, mtvec, x29
 
-        -- body
-        while n < ROM_SIZE - 40 loop
-            kind := rnd.int(0, 109);
+        -- body (stops early enough that the epilogue ends before the handler)
+        while n < ROM_SIZE - 48 loop
+            kind := rnd.int(0, 121);
             if kind < 22 then                                    -- R-type
                 case rnd.int(0, 9) is
                     when 0 => emit(enc_r(0, r_reg, r_reg, 0, r_reg));
@@ -330,6 +352,15 @@ begin
                     when others => f3 := 5;
                 end case;
                 emit(enc_i("0000011", imm_i + rnd.int(0, 3), st_base, f3, r_reg));
+            elsif kind >= 110 and kind < 113 then                -- csrrwi / csrrsi / csrrci, zimm skewed to 0 / 31
+                if rnd.bool(0.3) then f3 := 0; else f3 := rnd.int_skewed(0, 31); end if;   -- f3 = zimm here
+                emit(enc_csr(CSRS(rnd.int(0, CSRS'length - 1)), f3, rnd.int(5, 7), r_reg));
+            elsif kind >= 113 and kind < 114 then                -- read mtvec (only read)
+                emit(enc_csr(x"305", 0, 2, r_reg));
+            elsif kind >= 114 and kind < 118 then                -- ecall
+                emit(ECALL_W);
+            elsif kind >= 118 then                               -- fence / fence.i / wfi: no-ops
+                emit(NOPS_SYS(rnd.int(0, NOPS_SYS'length - 1)));
             elsif n < ROM_SIZE - 80 then                         -- counted loop, backward branch
                 emit(NOP); emit(NOP); emit(NOP);
                 emit(enc_i("0010011", rnd.int(1, 4), 0, 0, LOOP_REG));                -- addi x30, x0, K
@@ -358,6 +389,15 @@ begin
         end loop;
         halt_pc <= BASE + 4 * n;
         emit(HALT_W);
+        assert n <= HANDLER_I report "program overlaps the ecall handler" severity failure;
+        -- ecall handler
+        n := HANDLER_I;
+        emit(enc_csr(x"300", 0, 2, 27));                         -- csrrs x27, mstatus, x0
+        emit(enc_csr(x"342", 0, 2, 28));                         -- csrrs x28, mcause, x0
+        emit(enc_csr(x"341", 0, 2, 29));                         -- csrrs x29, mepc, x0
+        emit(enc_i("0010011", 4, 29, 0, 29));                    -- addi  x29, x29, 4
+        emit(enc_csr(x"341", 29, 1, 0));                         -- csrrw x0, mepc, x29
+        emit(x"30200073");                                       -- mret
         rom <= p;
         program_ready <= true;
         wait;
@@ -382,9 +422,11 @@ begin
         variable dm        : dmem_t := dmem_init;
         type st_idx_t is array (0 to DMEM_WORDS - 1) of integer;
         variable last_st   : st_idx_t := (others => -100);    -- dynamic index of the last store per word
+        variable last_any_st : integer := -100;               -- dynamic index of the last store
 
         type count_t is record
             r, i, ld, ld_mis, st, st_mis, br_t, br_n, jal, jalr, lui, auipc, csr, csr_ro, ill, x0_wr,
+            csri, csri_ro, nop_sys, ecall, ecall_skip, ecall_after_st, ecall_mie1, ecall_dep, mret,
             dep1, dep2, dep3, ld_use1, ld_use2, csr_use1, link_use, st_data_dep, br_dep1, jalr_dep1,
             ld_stored, st_ld1, st_ld2, back_t, back_n : natural;
         end record;
@@ -461,6 +503,16 @@ begin
             if last_kind(rs) = 2 and d <= 3 then cnt.link_use := cnt.link_use + 1; end if;
         end procedure;
 
+        -- an ecall the taken branch / jump at pc_m skips (wrong path, must not trap)
+        procedure note_skip(from_pc, to_pc : natural) is
+        begin
+            if to_pc > from_pc + 4 and to_pc <= BASE + 4 * ROM_SIZE then
+                for a in (from_pc + 4 - BASE) / 4 to (to_pc - 4 - BASE) / 4 loop
+                    if rom(a) = ECALL_W then cnt.ecall_skip := cnt.ecall_skip + 1; end if;
+                end loop;
+            end if;
+        end procedure;
+
         -- one instruction of the ISA model
         procedure step(w : word_t) is
             variable op  : std_logic_vector(6 downto 0) := w(6 downto 0);
@@ -489,6 +541,7 @@ begin
             variable taken   : boolean;
             variable old     : word_t;
             variable tgt     : word_t;
+            variable src     : word_t;
         begin
             if c.Illegal = '1' then
                 cnt.ill := cnt.ill + 1;
@@ -522,6 +575,7 @@ begin
                         dm(dmem_idx(addr))(8 * (off + i) + 7 downto 8 * (off + i)) := b(8 * i + 7 downto 8 * i);
                     end loop;
                     last_st(dmem_idx(addr)) := idx;
+                    last_any_st := idx;
                     st_q.push(addr & exp_we & exp_wd);
                 else
                     cnt.st_mis := cnt.st_mis + 1;                         -- WE = 0000: invisible
@@ -539,6 +593,7 @@ begin
                 end case;
                 if taken then
                     next_pc := to_integer(unsigned(pcv) + unsigned(imm_b));
+                    note_skip(pc_m, next_pc);
                     br_taken(f3) := br_taken(f3) + 1;
                     cnt.br_t := cnt.br_t + 1;
                 else
@@ -551,6 +606,7 @@ begin
             elsif op = "1101111" then                                     -- jal
                 wr_val := std_logic_vector(to_unsigned(pc_m + 4, 32)); do_wr := true; kind := 2;
                 next_pc := to_integer(unsigned(pcv) + unsigned(imm_j));
+                note_skip(pc_m, next_pc);
                 cnt.jal := cnt.jal + 1;
             elsif op = "1100111" then                                     -- jalr
                 note_use(rs1, is_jalr => true);
@@ -558,6 +614,7 @@ begin
                 tgt := std_logic_vector(unsigned(a) + unsigned(imm_i));
                 tgt(0) := '0';
                 next_pc := to_integer(unsigned(tgt));
+                note_skip(pc_m, next_pc);
                 cnt.jalr := cnt.jalr + 1;
             elsif op = "0110111" then                                     -- lui
                 wr_val := imm_u; do_wr := true;
@@ -565,16 +622,46 @@ begin
             elsif op = "0010111" then                                     -- auipc
                 wr_val := std_logic_vector(unsigned(pcv) + unsigned(imm_u)); do_wr := true;
                 cnt.auipc := cnt.auipc + 1;
-            else                                                          -- csrrw / csrrs / csrrc
-                note_use(rs1);
+            elsif op = "0001111" then                                     -- fence / fence.i: no-op
+                cnt.nop_sys := cnt.nop_sys + 1;
+            elsif f3 = 0 then                                             -- SYSTEM funct3 0
+                if w = ECALL_W then                                       -- ecall: trap
+                    s_mepc := pcv;
+                    s_mcause := x"0000000B";
+                    s_mpie := s_mie;
+                    s_mie := '0';
+                    next_pc := to_integer(unsigned(s_mtvec));
+                    cnt.ecall := cnt.ecall + 1;
+                    if idx - last_any_st = 1 then cnt.ecall_after_st := cnt.ecall_after_st + 1; end if;
+                    if s_mpie = '1' then cnt.ecall_mie1 := cnt.ecall_mie1 + 1; end if;
+                    for r in 1 to 31 loop                                 -- a register written just before
+                        if idx - last_wr(r) = 1 then cnt.ecall_dep := cnt.ecall_dep + 1; end if;
+                    end loop;
+                elsif w(31 downto 20) = x"302" then                       -- mret
+                    next_pc := to_integer(unsigned(s_mepc));
+                    s_mie := s_mpie;
+                    s_mpie := '1';
+                    cnt.mret := cnt.mret + 1;
+                else                                                      -- wfi: no-op
+                    cnt.nop_sys := cnt.nop_sys + 1;
+                end if;
+            else                                                          -- csrrw / csrrs / csrrc (+ i forms)
+                if f3 >= 5 then
+                    src := std_logic_vector(to_unsigned(rs1, 32));        -- zimm
+                    cnt.csri := cnt.csri + 1;
+                else
+                    note_use(rs1);
+                    src := a;
+                    cnt.csr := cnt.csr + 1;
+                end if;
                 old := csr_read(w(31 downto 20));
                 wr_val := old; do_wr := true; kind := 3;
-                case f3 is
-                    when 1 => csr_write(w(31 downto 20), a);
-                    when 2 => if rs1 /= 0 then csr_write(w(31 downto 20), old or a); else cnt.csr_ro := cnt.csr_ro + 1; end if;
-                    when others => if rs1 /= 0 then csr_write(w(31 downto 20), old and not a); else cnt.csr_ro := cnt.csr_ro + 1; end if;
+                case f3 mod 4 is
+                    when 1 => csr_write(w(31 downto 20), src);
+                    when 2 => if rs1 /= 0 then csr_write(w(31 downto 20), old or src); else cnt.csr_ro := cnt.csr_ro + 1; end if;
+                    when others => if rs1 /= 0 then csr_write(w(31 downto 20), old and not src); else cnt.csr_ro := cnt.csr_ro + 1; end if;
                 end case;
-                cnt.csr := cnt.csr + 1;
+                if f3 >= 6 and rs1 = 0 then cnt.csri_ro := cnt.csri_ro + 1; end if;
             end if;
 
             if do_wr then
@@ -605,6 +692,15 @@ begin
                 ", jalr " & integer'image(cnt.jalr) & ", lui/auipc " & integer'image(cnt.lui) & "/" &
                 integer'image(cnt.auipc) & ", csr " & integer'image(cnt.csr) & " (read-only " &
                 integer'image(cnt.csr_ro) & "), illegal " & integer'image(cnt.ill) & ", rd=x0 " & integer'image(cnt.x0_wr));
+        tb_info("model system: csrr*i " & integer'image(cnt.csri) & " (zimm = 0 read-only " & integer'image(cnt.csri_ro) &
+                "), fence/fence.i/wfi " & integer'image(cnt.nop_sys) & ", ecall " & integer'image(cnt.ecall) &
+                " (right after a store " & integer'image(cnt.ecall_after_st) & ", with MIE = 1 " &
+                integer'image(cnt.ecall_mie1) & ", after a register write " & integer'image(cnt.ecall_dep) &
+                "), mret " & integer'image(cnt.mret) & ", ecalls skipped by a taken branch / jump " &
+                integer'image(cnt.ecall_skip));
+        tb_check(cnt.csri > 0 and cnt.csri_ro > 0 and cnt.nop_sys > 0 and cnt.ecall > 0 and cnt.mret = cnt.ecall and
+                 cnt.ecall_after_st > 0 and cnt.ecall_mie1 > 0 and cnt.ecall_dep > 0 and cnt.ecall_skip > 0,
+                 "coverage: a system-instruction case (csrr*i / fence / wfi / ecall) was never produced");
         tb_info("model hazards: use at distance 1/2/3 " & integer'image(cnt.dep1) & "/" & integer'image(cnt.dep2) & "/" &
                 integer'image(cnt.dep3) & ", load-use d1/d2 " & integer'image(cnt.ld_use1) & "/" & integer'image(cnt.ld_use2) &
                 ", csr-use d1 " & integer'image(cnt.csr_use1) & ", link use " & integer'image(cnt.link_use) &

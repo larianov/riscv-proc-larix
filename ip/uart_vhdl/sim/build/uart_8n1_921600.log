@@ -1,0 +1,63 @@
+          0 ns  [INFO ]  tb_uart: 8N1 @ 921600 baud, clk 50000000 Hz, FIFO 4, seed 5
+          0 ns  [INFO ]  divider freq/baud = 54 clk, ideal = 54.25 clk
+        240 ns  [INFO ]  ==================== TEST reset ====================
+        240 ns  [INFO ]  ---- reset: PASS
+        240 ns  [INFO ]  ==================== TEST tx_directed ====================
+      65880 ns  [INFO ]  ---- tx_directed: PASS
+      65880 ns  [INFO ]  ==================== TEST tx_random ====================
+     759760 ns  [INFO ]  ---- tx_random: PASS
+     759760 ns  [INFO ]  ==================== TEST tx_overflow ====================
+     760000 ns  [INFO ]  tx_overflow: FIFO full after 6 pushes
+     835840 ns  [INFO ]  ---- tx_overflow: PASS
+     835840 ns  [INFO ]  ==================== TEST tx_disable ====================
+     901140 ns  [INFO ]  ---- tx_disable: PASS
+     901140 ns  [INFO ]  ==================== TEST rx_directed ====================
+     966860 ns  [INFO ]  ---- rx_directed: PASS
+     966860 ns  [INFO ]  ==================== TEST rx_random ====================
+    1698740 ns  [INFO ]  ---- rx_random: PASS
+    1698740 ns  [INFO ]  ==================== TEST rx_baud_tol ====================
+    1698740 ns  [INFO ]  rx_baud_tol: sender offset 20000 ppm
+    1869180 ns  [INFO ]  rx_baud_tol: sender offset -20000 ppm
+    2046580 ns  [INFO ]  ---- rx_baud_tol: PASS
+    2046580 ns  [INFO ]  ---- rx_parity_err: SKIP (parity disabled)
+    2046580 ns  [INFO ]  ==================== TEST rx_framing_err ====================
+    2069560 ns  [INFO ]  ---- rx_framing_err: PASS
+    2069560 ns  [INFO ]  ==================== TEST rx_glitch ====================
+    2102500 ns  [INFO ]  ---- rx_glitch: PASS
+    2102500 ns  [INFO ]  ==================== TEST rx_disable ====================
+    2125640 ns  [INFO ]  ---- rx_disable: PASS
+    2125640 ns  [INFO ]  ==================== TEST rx_overflow ====================
+    2202500 ns  [INFO ]  ---- rx_overflow: PASS
+    2202500 ns  [INFO ]  ==================== TEST rx_pop_empty ====================
+    2213500 ns  [INFO ]  ---- rx_pop_empty: PASS
+    2213500 ns  [INFO ]  ==================== TEST full_duplex ====================
+    2911940 ns  [INFO ]  ---- full_duplex: PASS
+    2911940 ns  [INFO ]  ==================== TEST reset_traffic ====================
+2922358.1555 ns  [INFO ]  TX monitor: frame 0x00F9 ignored (masked)
+    2950520 ns  [INFO ]  ---- reset_traffic: PASS
+Test summary:
+    PASS  reset
+    PASS  tx_directed
+    PASS  tx_random
+    PASS  tx_overflow
+    PASS  tx_disable
+    PASS  rx_directed
+    PASS  rx_random
+    PASS  rx_baud_tol
+    SKIP  rx_parity_err  (parity disabled)
+    PASS  rx_framing_err
+    PASS  rx_glitch
+    PASS  rx_disable
+    PASS  rx_overflow
+    PASS  rx_pop_empty
+    PASS  full_duplex
+    PASS  reset_traffic
+    2950720 ns  [INFO ]  Config      : 8N1 @ 921600 baud
+    2950720 ns  [INFO ]  Tests       : 15 passed, 0 failed
+    2950720 ns  [INFO ]  Checks      : 1155
+    2950720 ns  [INFO ]  Errors      : 0
+    2950720 ns  [INFO ]  TX frames   : 145
+    2950720 ns  [INFO ]  RX bytes    : 175
+    2950720 ns  [INFO ]  TX worst baud error : 0.47 %
+    2950720 ns  [INFO ]  TEST PASSED
+simulation finished @2950740ns

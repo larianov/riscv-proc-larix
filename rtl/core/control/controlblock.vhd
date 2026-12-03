@@ -45,7 +45,9 @@ architecture RTL of controlblock is
     signal Mem_Write_E : std_logic;
     signal MemWrite_M  : std_logic;
     signal MRETE       : std_logic;
-
+    signal Ecall       : std_logic;
+    signal EcallE      : std_logic;
+    
 begin
     ControlUnit_inst : entity work.ControlUnit
         port map(
@@ -67,7 +69,9 @@ begin
             MRET        => MRET_R,
             CSRwrite    => CSWrite,
             CSRop       => CSRop,
-            DefineRead  => DefineRead
+            DefineRead  => DefineRead,
+            rs2         => instrD(24 downto 20),
+            Ecall       => Ecall
         );
 
     flopenrc_inst_MemWriteE : entity work.flopenrc
@@ -94,10 +98,22 @@ begin
             d(0) => Mem_Write_E,
             q(0) => MemWrite_M
         );
-
+    flopenrc_inst_EcallE : entity work.flopenrc
+        generic map(
+            WIDTH => 1
+        )
+        port map(
+            clk => clk,
+            rst => rst,
+            clr => FlushE,
+            en  => en,
+            d(0)   => Ecall,
+            q(0)   => EcallE
+        );
+    
     RegWrite  <= RegWrite_I;
     Mem_Write <= MemWrite_M;
-    TRAP_INS  <= irq_From_Csr and ValidE;
+    TRAP_INS  <= (irq_From_Csr and ValidE) or EcallE;
     TRAP      <= TRAP_INS;
 
     flopenrc_inst_zero : entity work.flopenrc

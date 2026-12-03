@@ -4,27 +4,31 @@
 --
 -- Spec: README "Boot and memory map", top-level ports, "Supported instructions".
 --   F1 reset: PC = 0x0000_1000; boot.hex runs lui x5,0x80000 ; jalr x0,0(x5) -> 0x8000_0000
---   F2 instructions come from the boot ROM at 0x1000 and from RAM (hex.hex) at 0x8000_0000
+--   F2 instructions come from the boot ROM at 0x1000 and from RAM at 0x8000_0000. The RAM has
+--      no init file: the testbench writes hex.hex into it during reset through the cpu's own
+--      store path (core rez / WD / WE forced -> MMIO -> WE3M_1 -> unifiedmem), as a loader would
 --   F3 loads read the ROM through the data port; RAM stores/loads with byte lanes merge
 --      correctly (sw, then sb and sh into the same word); misaligned lh reads 0
 --   F4 a store to the ROM range is dropped: ROM unchanged, and the RAM word it aliases
---      (address mod RAM size) is not clobbered
+--      (byte address / 4 mod 16384, the RAM size in cpu.vhd: 0x8000_1000 for 0x1000) is not
+--      clobbered (the testbench preloads it with a sentinel)
 --   F5 the program reaches the halt loop at 0x8000_0080 and stays there (no register writes)
 --   F6 reset in the middle of a run (in the halt loop and in the middle of the program)
 --      restarts the boot sequence and the program
 --
--- hex.hex (RAM, 0x8000_0000):
---   00 lui x6,0x1          x6  = 0x1000            12 sb  x9,0x105(x8)    lane 1 = 0x23
---   04 lw  x7,0(x6)        x7  = ROM[0] 800002B7   13 sh  x9,0x106(x8)    lanes 3..2 = 0x0123
---   08 lui x8,0x80000      x8  = 0x8000_0000       14 lw  x15,0x104(x8)   x15 = 012323FF
---   0C addi x9,x0,0x123    x9  = 0x123             15 lbu x16,0x105(x8)   x16 = 0x23
---   10 sw  x9,0x100(x8)                            16 lh  x17,0x107(x8)   misaligned: x17 = 0
---   14 lw  x10,0x100(x8)   x10 = 0x123             17 lb  x18,0x104(x8)   x18 = FFFFFFFF
---   18 sw  x9,0(x6)        store to ROM: dropped   18..31 add x0,xN,x0    N = 5..18: xN on RezOUT
---   1C lw  x11,0(x6)       x11 = 800002B7          32 beq x0,x0,0         halt at 0x8000_0080
---   20 lw  x13,0(x8)       x13 = 00001337 (RAM word 0 = alias of 0x1000, not clobbered)
---   24 auipc x12,0         x12 = 0x8000_0024
---   28 addi x14,x0,-1 ; 2C sw x14,0x104(x8)
+-- hex.hex (RAM, 0x8000_0000; assembled with llvm-mc -triple=riscv32 -mattr=-c,-relax):
+--   00 lui x6,0x1          x6  = 0x1000            34 sb  x9,0x105(x8)    lane 1 = 0x23
+--   04 lw  x7,0(x6)        x7  = ROM[0] 800002B7   38 sh  x9,0x106(x8)    lanes 3..2 = 0x0123
+--   08 lui x8,0x80000      x8  = 0x8000_0000       3C lw  x15,0x104(x8)   x15 = 012323FF
+--   0C addi x9,x0,0x123    x9  = 0x123             40 lbu x16,0x105(x8)   x16 = 0x23
+--   10 sw  x9,0x100(x8)                            44 lh  x17,0x107(x8)   misaligned: x17 = 0
+--   14 lw  x10,0x100(x8)   x10 = 0x123             48 lb  x18,0x104(x8)   x18 = FFFFFFFF
+--   18 sw  x9,0(x6)        store to ROM: dropped   4C..7C add x0,xN,x0    N = 5..17: xN on RezOUT
+--   1C lw  x11,0(x6)       x11 = 800002B7          80 beq x0,x0,0         halt at 0x8000_0080
+--   20 lui x19,0x80001     x19 = 0x8000_1000 (RAM word 1024 = alias of 0x1000)
+--   24 lw  x13,0(x19)      x13 = sentinel, not clobbered by the store to ROM
+--   28 auipc x12,0         x12 = 0x8000_0028
+--   2C addi x14,x0,-1 ; 30 sw x14,0x104(x8)
 -- Checking: the register writes the program must make, in program order (from the listing
 -- above, not from the RTL), compared with the register file write port. The cpu has no retire
 -- port, so the write port and the PC are read with VHDL-2008 external names (white-box, read
@@ -37,6 +41,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
+use std.textio.all;
 use work.tb_pkg.all;
 
 entity cpu_boot_tb is
@@ -50,6 +55,7 @@ architecture sim of cpu_boot_tb is
     constant C_PERIOD : time := 10 ns;
     constant C_TCO    : time := 1 ns;
     constant C_MAX_CYCLES : positive := 300;     -- 35 instructions: generous bound for a deadlock
+    constant SENTINEL     : std_logic_vector(31 downto 0) := x"5E471E1D";   -- RAM word 1024
 
     type wr_t is record
         rd  : natural;
@@ -64,8 +70,9 @@ architecture sim of cpu_boot_tb is
         (9,  x"00000123"),   -- addi x9, x0, 0x123
         (10, x"00000123"),   -- lw x10 after sw: RAM store/load
         (11, x"800002B7"),   -- lw x11: ROM unchanged after the store to ROM
-        (13, x"00001337"),   -- lw x13: RAM word 0 (alias of 0x1000) not clobbered
-        (12, x"80000024"),   -- auipc x12, 0 in RAM
+        (19, x"80001000"),   -- lui x19, 0x80001
+        (13, SENTINEL),      -- lw x13: RAM word 1024 (alias of 0x1000) not clobbered
+        (12, x"80000028"),   -- auipc x12, 0 in RAM
         (14, x"FFFFFFFF"),   -- addi x14, x0, -1
         (15, x"012323FF"),   -- lw x15: sw + sb + sh merged
         (16, x"00000023"),   -- lbu x16
@@ -96,6 +103,42 @@ begin
         alias rf_we   is <<signal .cpu_boot_tb.dut.core_inst.DataPath_inst.riscvregfile_inst.write_en : std_logic>>;
         alias rf_idx  is <<signal .cpu_boot_tb.dut.core_inst.DataPath_inst.riscvregfile_inst.write_idx : std_logic_vector(4 downto 0)>>;
         alias rf_data is <<signal .cpu_boot_tb.dut.core_inst.DataPath_inst.riscvregfile_inst.write_In : std_logic_vector(31 downto 0)>>;
+        -- the core's store port inside cpu (forced only while rst = 1, to load the RAM)
+        alias st_a    is <<signal .cpu_boot_tb.dut.rez : std_logic_vector(31 downto 0)>>;
+        alias st_we   is <<signal .cpu_boot_tb.dut.WE  : std_logic_vector(3 downto 0)>>;
+        alias st_d    is <<signal .cpu_boot_tb.dut.WD  : std_logic_vector(31 downto 0)>>;
+
+        -- one word store through the cpu's store path, while the core is held in reset
+        procedure ram_write(a, d : word_t) is
+        begin
+            wait until falling_edge(clk);
+            st_a  <= force a;
+            st_d  <= force d;
+            st_we <= force "1111";
+        end procedure;
+
+        -- hex file (one word per line) -> RAM from 0x8000_0000, then the sentinel
+        procedure load_ram(name : string) is
+            file f     : text open read_mode is name;
+            variable l : line;
+            variable w : word_t;
+            variable n : natural := 0;
+        begin
+            rst <= '1';
+            while not endfile(f) loop
+                readline(f, l);
+                if l'length > 0 then
+                    hread(l, w);
+                    ram_write(std_logic_vector(x"80000000" + to_unsigned(4 * n, 32)), w);
+                    n := n + 1;
+                end if;
+            end loop;
+            ram_write(x"80001000", SENTINEL);
+            wait until falling_edge(clk);
+            st_a <= release; st_d <= release; st_we <= release;
+            tb_info("loaded " & integer'image(n) & " words of " & name & " into RAM (+ sentinel at 0x8000_1000)");
+            tb_check(n > 30, "hex.hex has too few words");
+        end procedure;
 
         -- reset for 2 cycles, then run; stop after n_stop writes (reset mid-program) or, for a
         -- full run, after the halt loop has been reached and stayed quiet
@@ -148,6 +191,7 @@ begin
     begin
         tb_info("cpu_boot_tb");
         wait until falling_edge(clk);
+        load_ram("hex.hex");
         tb_info("T1: reset, boot ROM -> RAM program -> halt");
         run_prog("run 1");
         tb_info("T2: reset in the middle of the halt loop, everything again (RAM keeps its data)");

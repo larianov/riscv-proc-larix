@@ -68,6 +68,7 @@ set_global_assignment -name OUTPUT_IO_TIMING_NEAR_END_VMEAS "HALF VCCIO" -rise
 set_global_assignment -name OUTPUT_IO_TIMING_NEAR_END_VMEAS "HALF VCCIO" -fall
 set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -rise
 set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -fall
+set_global_assignment -name VHDL_FILE ../rtl/gpio.vhd
 set_global_assignment -name VHDL_FILE ../ip/uart_vhdl/rtl/uart_tx.vhd
 set_global_assignment -name VHDL_FILE ../ip/uart_vhdl/rtl/uart_transfer.vhd
 set_global_assignment -name VHDL_FILE ../ip/uart_vhdl/rtl/uart_rx.vhd

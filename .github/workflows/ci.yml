@@ -7,7 +7,9 @@ on:
 jobs:
   simulate:
     runs-on: ubuntu-latest
-    container: ghdl/ghdl:ubuntu22-mcode
+    # GHDL 6.x: the whole-cpu testbenches load the RAM with VHDL-2008 force / release on
+    # external names (unifiedmem has no init file); the old unversioned ubuntu22-mcode tag is from 2024
+    container: ghdl/ghdl:6.1.0-mcode-ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
 
@@ -23,7 +25,7 @@ jobs:
       - name: Synthesis check (no latches / multiple drivers)
         run: sh tb_ci_cd/synth_check.sh
 
-      - name: Fibonacci program on full CPU (tb_uni)
+      - name: Fibonacci program on full CPU (tb_uni, the testbench loads hex.hex into the RAM)
         working-directory: tb_uni
         run: |
           set -e

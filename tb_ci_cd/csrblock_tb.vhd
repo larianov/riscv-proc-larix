@@ -14,12 +14,15 @@
 --      highest-priority pending and enabled interrupt (RISC-V privileged spec order
 --      MEI > MSI > MTI): 0x8000_000B external, 0x8000_0003 software, 0x8000_0007 timer;
 --      the trapped instruction is cancelled, so a CSR write in the same cycle is dropped
+--   F4b the core traps for two reasons only: TRAP = (Fin_Irq and ValidE) or (ecall in E), and the
+--      block has no separate "ecall" input. So a TRAP while Fin_Irq = 0 is an ecall: mcause <-
+--      0x0000_000B (environment call from M-mode, privileged spec), whatever is pending but
+--      disabled. When Fin_Irq = 1 the interrupt wins (an ecall in E then is re-executed after
+--      mret), so the cause is always "interrupt if Fin_Irq else ecall".
 --   F5 MRET on the edge: MIE <- MPIE, MPIE <- 1; TRAP wins over MRET
 --   F6 outputs mtvec_handler_addr, mepc_ret_addr_out always show the CSR state
 --   F7 Fin_Irq (combinational) = mstatus.MIE and ((MEIE and irq_ext) or (MTIE and mtip_ALARM)
 --      or (MSIE and msip_IRQ_SOFT))
--- Open question: mcause after a TRAP with no pending+enabled interrupt (the core never does
--- that: TRAP = Fin_Irq and ValidE). Not specified, so mcause is not checked until rewritten.
 -- Not generated: CSROp 00 with CSRwrite = 1 and MRET together with CSRwrite (ControlUnit
 -- never produces them; the README does not define them).
 --
@@ -85,12 +88,11 @@ begin
     stimulus : process
         -- shadow state
         variable s_mie, s_mpie, s_meie, s_mtie, s_msie : std_logic := '0';
-        variable mc_known : boolean := true;          -- false after a trap with no cause (open question)
         variable s_mtvec, s_mepc, s_mcause : word_t := (others => '0');
         variable known : boolean := false;            -- false until the first reset
         type hit_t is record
             write, set, clr, trap, mret, trap_over_mret, trap_over_write, rst_mid, unknown_wr,
-            cause_e, cause_s, cause_t, cause_none, fin1 : natural;
+            cause_e, cause_s, cause_t, cause_ecall, ecall_masked, fin1 : natural;
         end record;
         variable hits : hit_t := (others => 0);
 
@@ -117,7 +119,6 @@ begin
 
         procedure check_res(num : csr_t; exp : word_t; msg : string) is
         begin
-            if num = MCAUSE and not mc_known then return; end if;
             tb_check_equal(res, exp, msg);
         end procedure;
 
@@ -153,17 +154,18 @@ begin
                 if known then hits.rst_mid := hits.rst_mid + 1; end if;
                 s_mie := '0'; s_mpie := '0'; s_meie := '0'; s_mtie := '0'; s_msie := '0';
                 s_mtvec := (others => '0'); s_mepc := (others => '0'); s_mcause := (others => '0');
-                known := true; mc_known := true;
+                known := true;
             elsif trap_i = '1' then
                 -- cause from the state before the edge (spec priority MEI > MSI > MTI)
-                if s_meie = '1' and irq_i = '1' then
-                    s_mcause := x"8000000B"; hits.cause_e := hits.cause_e + 1; mc_known := true;
+                if model_fin(irq_i, tip_i, sip_i) = '0' then
+                    s_mcause := x"0000000B"; hits.cause_ecall := hits.cause_ecall + 1;   -- F4b ecall
+                    if (irq_i or tip_i or sip_i) = '1' then hits.ecall_masked := hits.ecall_masked + 1; end if;
+                elsif s_meie = '1' and irq_i = '1' then
+                    s_mcause := x"8000000B"; hits.cause_e := hits.cause_e + 1;
                 elsif s_msie = '1' and sip_i = '1' then
-                    s_mcause := x"80000003"; hits.cause_s := hits.cause_s + 1; mc_known := true;
-                elsif s_mtie = '1' and tip_i = '1' then
-                    s_mcause := x"80000007"; hits.cause_t := hits.cause_t + 1; mc_known := true;
+                    s_mcause := x"80000003"; hits.cause_s := hits.cause_s + 1;
                 else
-                    mc_known := false; hits.cause_none := hits.cause_none + 1;
+                    s_mcause := x"80000007"; hits.cause_t := hits.cause_t + 1;
                 end if;
                 s_mpie := s_mie; s_mie := '0'; s_mepc := pc;
                 hits.trap := hits.trap + 1;
@@ -185,7 +187,6 @@ begin
                     when MTVEC   => s_mtvec := nv;
                     when MEPC    => s_mepc := nv;
                     when MCAUSE  => s_mcause := nv;
-                                    if op = OP_W then mc_known := true; end if;   -- set/clear of unknown stays unknown
                     when others  => hits.unknown_wr := hits.unknown_wr + 1;   -- mip / unknown: ignored
                 end case;
             end if;
@@ -212,6 +213,11 @@ begin
         procedure trap_at(pc : word_t) is
         begin
             cycle(MSTATUS, '0', OP_W, x"00000000", '1', '0', '1', '0', pc);
+        end procedure;
+        -- ecall: TRAP with the given pending inputs (disabled or MIE = 0, so Fin_Irq = 0)
+        procedure ecall_at(pc : word_t; irq_i, tip_i, sip_i : std_logic := '0') is
+        begin
+            cycle(MSTATUS, '0', OP_W, x"00000000", '1', '0', irq_i, '0', pc, tip_i => tip_i, sip_i => sip_i);
         end procedure;
         procedure do_mret is
         begin
@@ -283,6 +289,23 @@ begin
             end loop;
         end loop;
 
+        tb_info("T6b: ecall (TRAP with Fin_Irq = 0): mcause 0x0000000B, mepc, MPIE / MIE");
+        csr(MIE_CSR, OP_W, x"00000000");
+        csr(MSTATUS, OP_W, x"00000008");          -- MIE = 1, nothing enabled
+        ecall_at(x"80000200");                    -- nothing pending
+        rd(MCAUSE); rd(MEPC); rd(MSTATUS);        -- MPIE = 1, MIE = 0
+        csr(MEPC, OP_W, x"80000204");             -- the handler skips the ecall
+        do_mret;                                  -- MIE <- 1
+        ecall_at(x"80000300", '1', '1', '1');     -- all pending, none enabled
+        rd(MCAUSE);
+        csr(MIE_CSR, OP_W, x"00000888");          -- all enabled, but MIE = 0 after the trap
+        ecall_at(x"80000400", '1', '1', '1');     -- ecall inside the handler: MPIE <- 0
+        rd(MCAUSE); rd(MEPC); rd(MSTATUS);
+        csr(MSTATUS, OP_W, x"00000008");          -- MIE = 1: now the interrupt wins over the ecall
+        cycle(MSTATUS, '0', OP_W, x"00000000", '1', '0', '0', '0', x"80000500", tip_i => '1', sip_i => '0');
+        rd(MCAUSE);
+        tb_check_equal(res, x"80000007", "T6b: interrupt pending with an ecall in E: interrupt cause");
+
         tb_info("T7: random cycles");
         tb_set_verbose(false);
         for k in 1 to G_N_RAND loop
@@ -315,14 +338,15 @@ begin
                 integer'image(hits.clr) & " trap=" & integer'image(hits.trap) & " mret=" & integer'image(hits.mret) &
                 " trap>mret=" & integer'image(hits.trap_over_mret) & " trap>write=" &
                 integer'image(hits.trap_over_write) & " reset mid-run=" & integer'image(hits.rst_mid) &
-                " ignored writes=" & integer'image(hits.unknown_wr) & " cause ext/soft/timer/none=" &
+                " ignored writes=" & integer'image(hits.unknown_wr) & " cause ext/soft/timer/ecall=" &
                 integer'image(hits.cause_e) & "/" & integer'image(hits.cause_s) & "/" &
-                integer'image(hits.cause_t) & "/" & integer'image(hits.cause_none) &
+                integer'image(hits.cause_t) & "/" & integer'image(hits.cause_ecall) &
+                " (ecall with a disabled source pending " & integer'image(hits.ecall_masked) & ")" &
                 " Fin_Irq=1 cycles=" & integer'image(hits.fin1));
         tb_check(hits.write > 0 and hits.set > 0 and hits.clr > 0 and hits.trap > 0 and hits.mret > 0 and
                  hits.trap_over_mret > 0 and hits.trap_over_write > 0 and hits.rst_mid > 0 and
                  hits.unknown_wr > 0 and hits.cause_e > 0 and hits.cause_s > 0 and hits.cause_t > 0 and
-                 hits.fin1 > 0, "coverage: a required case was never hit");
+                 hits.cause_ecall > 0 and hits.ecall_masked > 0 and hits.fin1 > 0, "coverage: a required case was never hit");
 
         if G_INJECT then
             tb_expect_errors(1, "E1: wrong CSR prediction must be caught");

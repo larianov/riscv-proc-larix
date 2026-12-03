@@ -45,8 +45,7 @@ architecture RTL of cpu is
 begin
     unifiedmem_inst : entity work.unifiedmem
         generic map(
-            file_S => "hex.hex",
-            size   => 128
+            size   => 16384
         )
         port map(
             PC        => PC_s,
@@ -60,7 +59,7 @@ begin
     bootrom_inst : entity work.bootrom
         generic map(
             file_S => "boot.hex",
-            size   => 64
+            size   => 256
         )
         port map(
             PC        => PC_s,
@@ -141,7 +140,7 @@ begin
         );
     UartBus_inst : entity work.UartBus
         generic map(
-            freq              => 40_000_000,
+            freq              => 25_000_000,
             baud              => 115_200,
             amm_data_bits     => 8,
             amm_stop_bits     => 1,

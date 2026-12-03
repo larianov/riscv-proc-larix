@@ -1,6 +1,7 @@
 -- Not a test by itself (no _tb suffix, run.sh skips it): writes ControlUnit's outputs for every
 -- opcode / funct3 / funct7 (and rs1 = 0 / 1 for SYSTEM) to controlunit_dump.txt.
 -- check_docs.sh compares the file against the JS decoder in docs/cpu.html.
+-- rs2 is 0 (the page's decoder has no rs2 input yet), the Ecall output is not written.
 -- Line: op f3 f7 rs1 bits, bits = RegWrite ASrc BSrc Illegal Branch ImmSrc Mem_Write Result_Src
 --                                   alu_control CSRwrite CSRop MRET JalrReg Jump
 library ieee;
@@ -24,7 +25,8 @@ begin
         port map(opcode => opcode, funct3 => funct3, funct7 => funct7, RegWrite => RegWrite, ASrc => ASrc,
                  BSrc => BSrc, Illegal => Illegal, Branch => Branch, ImmSrc => ImmSrc, Mem_Write => Mem_Write,
                  Result_Src => Result_Src, alu_control => alu_control, rs1 => rs1, CSRwrite => CSRwrite,
-                 CSRop => CSRop, MRET => MRET, JalrReg => JalrReg, Jump => Jump);
+                 CSRop => CSRop, MRET => MRET, JalrReg => JalrReg, Jump => Jump,
+                 rs2 => "00000", Ecall => open);
 
     process
         file f : text open write_mode is "controlunit_dump.txt";

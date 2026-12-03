@@ -5,7 +5,19 @@
 --                an independent bit-level model, here numeric_std is enough
 --   ref_imm    : immediate by ImmSrc (datapath_tb); ImmGen is verified by immgen_tb
 --
--- Written from the README "Control signals" table (blank = 0), not from ControlUnit.vhd.
+-- Written from the README "Control signals" table (blank = 0), not from ControlUnit.vhd, and from
+-- the RISC-V unprivileged / privileged specs for the instructions the table does not list yet:
+--   fence (funct3 000) and fence.i (funct3 001, Zifencei): legal no-ops (all outputs 0); other
+--     MISC-MEM funct3 are illegal
+--   csrrwi / csrrsi / csrrci (funct3 101 / 110 / 111): like csrrw / csrrs / csrrc (same CSRop),
+--     the write value is the 5-bit zimm in the rs1 field, so "zimm = 0" (rs1 field 0) of
+--     csrrsi / csrrci only reads
+--   ecall = 0x00000073 (funct7 0, rs2 0, rs1 0): Ecall = 1, nothing else (it traps in E)
+--   wfi   = 0x10500073 (funct7 0001000, rs2 00101, rs1 0): legal no-op
+--   everything else in SYSTEM funct3 000 except mret is illegal (ebreak, uret, sret, dret,
+--   sfence.vma, ...): an M-mode-only core without debug / breakpoint support.
+--   mret is decoded from funct3 = 000 and funct7 = 0011000 alone, as in the README table.
+-- The rd field is not an input of ControlUnit, so ecall / wfi with rd /= 0 are not modelled.
 -- For an illegal instruction only the side-effect outputs are defined (Illegal = 1, nothing
 -- written, no branch/jump); everything else is '-' (don't care, compare with std_match).
 --------------------------------------------------------------------------------
@@ -29,17 +41,18 @@ package riscv_ref_pkg is
         MRET      : std_logic;
         JalrReg   : std_logic;
         Jump      : std_logic;
+        Ecall     : std_logic;
     end record;
 
     constant CTL_FIELDS : string :=
-        "RegWrite ASrc BSrc Illegal Branch ImmSrc MemWrite ResultSrc alu CSRwrite CSRop MRET JalrReg Jump";
+        "RegWrite ASrc BSrc Illegal Branch ImmSrc MemWrite ResultSrc alu CSRwrite CSRop MRET JalrReg Jump Ecall";
 
-    -- all fields in the order of CTL_FIELDS, 22 bits
+    -- all fields in the order of CTL_FIELDS, 23 bits (Ecall = bit 0)
     function pack(c : ctl_t) return std_logic_vector;
     -- ALU code of an ALU operation (README "ALU codes"); alt = funct7 bit 5 (sub / sra)
     function alu_code(f3 : natural; alt : boolean) return std_logic_vector;
     -- reference decode
-    function ref_decode(op, f3, f7, rs1 : natural) return ctl_t;
+    function ref_decode(op, f3, f7, rs1, rs2 : natural) return ctl_t;
     function ref_decode(instr : std_logic_vector(31 downto 0)) return ctl_t;
 
     -- README "ALU codes": unknown codes give 0
@@ -51,12 +64,12 @@ package riscv_ref_pkg is
 end package riscv_ref_pkg;
 
 package body riscv_ref_pkg is
-    constant ZERO_CTL : ctl_t := ('0', "00", '0', '0', '0', "000", '0', "00", "0000", '0', "00", '0', '0', '0');
+    constant ZERO_CTL : ctl_t := ('0', "00", '0', '0', '0', "000", '0', "00", "0000", '0', "00", '0', '0', '0', '0');
 
     function pack(c : ctl_t) return std_logic_vector is
     begin
         return c.RegWrite & c.ASrc & c.BSrc & c.Illegal & c.Branch & c.ImmSrc & c.MemWrite & c.ResultSrc &
-               c.Alu & c.CSRwrite & c.CSRop & c.MRET & c.JalrReg & c.Jump;
+               c.Alu & c.CSRwrite & c.CSRop & c.MRET & c.JalrReg & c.Jump & c.Ecall;
     end function;
 
     function alu_code(f3 : natural; alt : boolean) return std_logic_vector is
@@ -73,7 +86,7 @@ package body riscv_ref_pkg is
         end case;
     end function;
 
-    function ref_decode(op, f3, f7, rs1 : natural) return ctl_t is
+    function ref_decode(op, f3, f7, rs1, rs2 : natural) return ctl_t is
         variable c     : ctl_t := ZERO_CTL;
         variable legal : boolean := false;
     begin
@@ -140,16 +153,25 @@ package body riscv_ref_pkg is
                 c.ImmSrc := "100";
                 c.ASrc := "01";
                 c.BSrc := '1';
+            when 16#0F# =>                                   -- fence / fence.i: no-ops
+                legal := f3 = 0 or f3 = 1;
             when 16#73# =>                                   -- SYSTEM
-                if f3 = 0 and f7 = 16#18# then               -- mret
-                    legal := true;
-                    c.MRET := '1';
-                elsif f3 >= 1 and f3 <= 3 then               -- csrrw csrrs csrrc
+                if f3 = 0 then
+                    if f7 = 16#18# then                      -- mret
+                        legal := true;
+                        c.MRET := '1';
+                    elsif f7 = 0 and rs2 = 0 and rs1 = 0 then  -- ecall
+                        legal := true;
+                        c.Ecall := '1';
+                    elsif f7 = 16#08# and rs2 = 5 and rs1 = 0 then  -- wfi: no-op
+                        legal := true;
+                    end if;
+                elsif f3 /= 4 then                           -- csrrw csrrs csrrc csrrwi csrrsi csrrci
                     legal := true;
                     c.RegWrite := '1';
                     c.ResultSrc := "11";
-                    c.CSRop := std_logic_vector(to_unsigned(f3, 2));
-                    if f3 = 1 or rs1 /= 0 then
+                    c.CSRop := std_logic_vector(to_unsigned(f3 mod 4, 2));
+                    if f3 mod 4 = 1 or rs1 /= 0 then
                         c.CSRwrite := '1';
                     end if;
                 end if;
@@ -157,7 +179,7 @@ package body riscv_ref_pkg is
                 null;
         end case;
         if not legal then
-            c := ('0', "--", '-', '1', '0', "---", '0', "--", "----", '0', "--", '0', '-', '0');
+            c := ('0', "--", '-', '1', '0', "---", '0', "--", "----", '0', "--", '0', '-', '0', '0');
         end if;
         return c;
     end function;
@@ -165,7 +187,8 @@ package body riscv_ref_pkg is
     function ref_decode(instr : std_logic_vector(31 downto 0)) return ctl_t is
     begin
         return ref_decode(to_integer(unsigned(instr(6 downto 0))), to_integer(unsigned(instr(14 downto 12))),
-                          to_integer(unsigned(instr(31 downto 25))), to_integer(unsigned(instr(19 downto 15))));
+                          to_integer(unsigned(instr(31 downto 25))), to_integer(unsigned(instr(19 downto 15))),
+                          to_integer(unsigned(instr(24 downto 20))));
     end function;
 
     function ref_alu(a, b : std_logic_vector(31 downto 0); code : std_logic_vector(3 downto 0))
