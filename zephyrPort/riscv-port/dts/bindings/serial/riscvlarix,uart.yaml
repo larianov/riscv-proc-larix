@@ -1,0 +1,13 @@
+description: |
+  riscvlarix UART.
+  Register 0x0: write = push TX byte, read = pop RX byte.
+  Register 0x4: status (bit 1 tx_fifo_full, bit 0 rx_empty_fifo).
+  The baud rate is fixed in the RTL.
+
+compatible: "riscvlarix,uart"
+
+include: uart-controller.yaml
+
+properties:
+  reg:
+    required: true

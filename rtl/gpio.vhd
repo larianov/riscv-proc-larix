@@ -13,7 +13,6 @@ entity gpio is
         address : in    std_logic_vector(31 downto 0)
     );
 end entity gpio;
-
 architecture RTL of gpio is
     signal oe : std_logic_vector(31 downto 0);
     signal out_reg : std_logic_vector(31 downto 0);
@@ -21,7 +20,6 @@ architecture RTL of gpio is
     signal inp_AFT_sync : std_logic_vector(31 downto 0);
     signal short_addr : std_logic_vector(2 downto 0);
     signal PREV_RD : std_logic_vector(31 downto 0) := (others => '0');
-    
 begin
     clocking : process (clk) is
     begin
@@ -52,7 +50,6 @@ begin
         end if;
     end process clocking;
     addrcheck : process(short_addr, inp_AFT_sync, out_reg, oe) is
-        
     begin
         if short_addr = "000" then
             PREV_RD <= inp_AFT_sync;
@@ -65,10 +62,8 @@ begin
         end if;
         
     end process addrcheck;
-    
     gen_pins : for i in 0 to 31 generate
         pins(i) <= out_reg(i) when oe(i) = '1' else 'Z';
     end generate;
-
     short_addr <= address(4 downto 2);
 end architecture RTL;

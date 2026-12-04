@@ -45,7 +45,7 @@ architecture RTL of cpu is
 begin
     unifiedmem_inst : entity work.unifiedmem
         generic map(
-            size   => 16384
+            size   => 8192
         )
         port map(
             PC        => PC_s,

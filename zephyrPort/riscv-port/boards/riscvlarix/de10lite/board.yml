@@ -1,0 +1,6 @@
+board:
+  name: de10lite
+  full_name: DE10-Lite RV32I
+  vendor: others
+  socs:
+    - name: de10lite_rv32i
