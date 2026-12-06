@@ -21,7 +21,6 @@ entity core is
     );
 end entity core;
 architecture RTL of core is
-    signal zero        : std_logic                     := '0';
     signal Mem_Write   : STD_LOGIC                     := '0';
     signal RegWrite    : std_logic;
     signal ASrc        : std_logic_vector(1 downto 0);
@@ -47,6 +46,8 @@ architecture RTL of core is
     signal funct3W     : std_logic_vector(2 downto 0);
     signal Fin_Irq     : STD_LOGIC;
     signal DefineRead  : std_logic;
+    signal br_taken    : std_logic;
+    
 begin
     DataPath_inst : entity work.DataPath
         port map(
@@ -59,7 +60,6 @@ begin
             AluSRCA       => ASrc,
             alu_control   => alu_control,
             RegWrite      => RegWrite,
-            Zero          => Zero,
             REZ           => temp_res,
             PC            => PC,
             ReadData      => ReadData,
@@ -83,7 +83,8 @@ begin
             msip_IRQ_SOFT => msip_IRQ_SOFT,
             Fin_Irq       => Fin_Irq,
             DefineRead    => DefineRead,
-            DefineRead_M  => DefineRead_M
+            DefineRead_M  => DefineRead_M,
+            br_taken      => br_taken
         );
 
     controlblock_inst : entity work.controlblock
@@ -91,7 +92,6 @@ begin
             clk          => clk,
             rst          => rst,
             instrD       => instr_D,
-            zero         => zero,
             Illegal      => Illegal,
             RegWrite     => RegWrite,
             ASrc         => ASrc,
@@ -110,7 +110,8 @@ begin
             FlushE       => FlushE,
             ValidE       => ValidE,
             FlushM       => FlushM_C,
-            DefineRead   => DefineRead
+            DefineRead   => DefineRead,
+            br_taken     => br_taken
         );
 
     WriteBlock_inst : entity work.WriteBlock

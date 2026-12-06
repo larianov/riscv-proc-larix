@@ -10,14 +10,21 @@ if ! ghdl --help 2>/dev/null | grep -q -- '--synth'; then
     echo "synth_check: this ghdl has no --synth, SKIPPED"
     exit 0
 fi
+# "-- synthesis translate_off / translate_on" pairs are for Quartus: bootrom.vhd hides its simulation
+# declaration of uni_mem (initialised from boot.hex) there and gives Quartus another one through
+# "read_comments_as_HDL", which ghdl --synth does not know. Drop the translate pragma lines so ghdl
+# synthesizes the code the simulator runs; the files themselves are not changed.
 for f in $(grep -v '^#' rtl.list); do
-    ghdl -a --std=08 --workdir="$W" "../rtl/$f.vhd" > "$W/log" 2>&1 ||
+    src="$W/src/rtl/$f.vhd"
+    mkdir -p "$(dirname "$src")"
+    grep -viE '^[[:space:]]*--[[:space:]]*(synthesis|pragma)[[:space:]]+translate_(off|on)[[:space:]]*$' "../rtl/$f.vhd" > "$src"
+    ghdl -a --std=08 --workdir="$W" "$src" > "$W/log" 2>&1 ||
         { echo "synth_check: cannot analyze rtl/$f.vhd"; cat "$W/log"; exit 1; }
 done
 # the memories read their init files at elaboration: run where cpu.vhd expects them
 (cd ../tb_ci_cd && ghdl --synth --std=08 --workdir="$W" cpu > /dev/null 2> "$W/synth.log")
 rc=$?
-grep -E 'warning|error' "$W/synth.log" | grep -v 'comparing non-numeric vector' | sed 's|^\.\./||'
+grep -E 'warning|error' "$W/synth.log" | grep -v 'comparing non-numeric vector' | sed "s|^$W/src/||; s|^\.\./||"
 if [ $rc -ne 0 ] || grep -qiE 'error|latch|multiple (driver|source)' "$W/synth.log"; then
     echo "synth_check: FAIL"
     exit 1

@@ -1,5 +1,6 @@
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
 
 entity DataPath is
     port(
@@ -13,7 +14,6 @@ entity DataPath is
         AluSrcB       : in  std_logic;
         alu_control   : in  std_logic_vector(3 downto 0);
         RegWrite      : in  STD_LOGIC;
-        Zero          : out STD_LOGIC;
         REZ           : out std_logic_vector(31 downto 0);
         PC            : out std_logic_vector(31 downto 0);
         PC_OLD        : out std_logic_vector(31 downto 0);
@@ -36,11 +36,11 @@ entity DataPath is
         msip_IRQ_SOFT : in  std_logic;
         Fin_Irq       : out STD_LOGIC;
         DefineRead    : in  std_logic;
-        DefineRead_M  : out std_logic
+        DefineRead_M  : out std_logic;
+        br_taken      : out std_logic
     );
 end entity DataPath;
-  
-  
+
 architecture RTL of DataPath is
     constant zeros : std_logic_vector(31 downto 0) := (others => '0');
 
@@ -104,7 +104,10 @@ architecture RTL of DataPath is
     signal CSR_RES_W             : std_logic_vector(31 downto 0);
     signal DefineReadE           : std_logic;
     signal w_DATA                : std_logic_vector(31 downto 0);
-    
+    signal br_cond               : std_logic;
+    signal br_eq                 : std_logic;
+    signal br_lt                 : std_logic;
+    signal br_ltu                : std_logic;
 begin
     MuxHazardForwarding_inst_A : entity work.MuxHazardForwarding
         port map(
@@ -504,7 +507,7 @@ begin
             B_input     => SRcBE,
             alu_control => alu_controlE,
             res_out     => Alu_Result_E,
-            Z           => Zero
+            Z           => open
         );
 
     flopenrc_inst_ALuM : entity work.flopenrc
@@ -611,12 +614,12 @@ begin
             WIDTH => 1
         )
         port map(
-            clk => clk,
-            rst => rst,
-            clr => FlushE,
-            en  => '1',
-            d(0)   => DefineRead,
-            q(0)   => DefineReadE
+            clk  => clk,
+            rst  => rst,
+            clr  => FlushE,
+            en   => '1',
+            d(0) => DefineRead,
+            q(0) => DefineReadE
         );
 
     flopenrc_inst_DefinereadM : entity work.flopenrc
@@ -624,15 +627,14 @@ begin
             WIDTH => 1
         )
         port map(
-            clk => clk,
-            rst => rst,
-            clr => FlushM,
-            en  => '1',
-            d(0)   => DefineReadE,
-            q(0)   => DefineRead_M
+            clk  => clk,
+            rst  => rst,
+            clr  => FlushM,
+            en   => '1',
+            d(0) => DefineReadE,
+            q(0) => DefineRead_M
         );
-    
-    
+
     result_mux_inst : entity work.result_mux
         port map(
             Result_Src => Result_SrcW,
@@ -679,7 +681,16 @@ begin
     StallF       <= not StallFT;
     ValidE       <= '1' when instrE /= zeros else '0';
     StallD       <= not StallDT;
-    w_DATA       <= INPUT_SRC_ARD when instrE(14) = '0' else (31 downto 5 => '0') &  instrE(19 downto 15);
+    w_DATA       <= INPUT_SRC_ARD when instrE(14) = '0' else (31 downto 5 => '0') & instrE(19 downto 15);
     FlushE_C     <= FlushE;
+
+    br_eq  <= '1' when INPUT_SRC_ARD = INPUT_SRC_BRD else '0';
+    br_lt  <= '1' when signed(INPUT_SRC_ARD) < signed(INPUT_SRC_BRD) else '0';
+    br_ltu <= '1' when unsigned(INPUT_SRC_ARD) < unsigned(INPUT_SRC_BRD) else '0';
+
+    br_cond <= br_eq when instrE(14) = '0' else -- beq/bne
+               br_lt when instrE(13) = '0' else -- blt/bge
+               br_ltu;                  -- bltu/bgeu
+    br_taken <= br_cond xor instrE(12);
 end architecture RTL;
 

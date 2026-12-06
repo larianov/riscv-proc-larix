@@ -1,5 +1,5 @@
-identifier: de10lite
-name: DE10-Lite RV32I
+identifier: de10
+name: DE10 RV32I
 type: mcu
 arch: riscv
 toolchain:

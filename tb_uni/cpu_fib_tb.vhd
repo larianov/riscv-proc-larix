@@ -16,13 +16,12 @@ architecture sim of cpu_fib_tb is
     signal clk     : std_logic := '0';
     signal rst     : std_logic := '1';
     signal Illegal : std_logic;
-    signal rez     : std_logic_vector(31 downto 0);
     signal a0      : std_logic_vector(31 downto 0) := (others => '0');
 
     constant HALT : std_logic_vector(31 downto 0) := x"80000024";
 begin
     dut : entity work.cpu
-        port map(clk => clk, rst => rst, Illegal => Illegal, irq => '0', RezOUT => rez,
+        port map(clk => clk, rst => rst, Illegal => Illegal, irq => '0',
                  tx => open, rx => '1',   -- UART line idle
                  pins => open);           -- GPIO pins unused
 

@@ -9,7 +9,7 @@
 --   F1 GPIO: OE / OUT stores drive the pins; IN reads the input pins and the outputs back;
 --      OUT / OE read back; SET / CLR / TOGGLE; OE = 0 releases the pins
 --   F2 UART TX: sb / sw at offset 0 send WD[7:0] as an 8N1 frame at 115 200 baud (cpu.vhd
---      generics: 25 MHz clock), a store at another offset sends nothing
+--      generics: 50 MHz clock), a store at another offset sends nothing
 --   F3 UART RX: status polling (rx_empty), lbu pops the bytes in order, a load at another offset
 --      returns the last byte without popping, a pop of the empty FIFO returns the last byte and
 --      sets rx_fifo_err
@@ -48,7 +48,7 @@ end entity cpu_periph_tb;
 
 architecture sim of cpu_periph_tb is
     subtype word_t is std_logic_vector(31 downto 0);
-    constant C_PERIOD : time := 40 ns;           -- cpu.vhd: UartBus freq = 25 MHz
+    constant C_PERIOD : time := 20 ns;           -- cpu.vhd: UartBus freq = 50 MHz
     constant C_TCO    : time := 2 ns;
     constant MBOX_A   : word_t := x"7FFFFFFC";
     constant CFG      : uart_cfg_t := (baud => 115_200, data_bits => 8, stop_bits => 1,
@@ -93,7 +93,6 @@ architecture sim of cpu_periph_tb is
     signal rst     : std_logic := '1';
     signal irq     : std_logic := '0';
     signal Illegal : std_logic;
-    signal rez_out : word_t;
     signal tx      : std_logic;
     signal rx      : std_logic := '1';
     signal pins    : word_t := (others => 'Z');
@@ -112,7 +111,7 @@ begin
     watchdog : tb_watchdog(done, 10 ms);
 
     dut : entity work.cpu
-        port map(clk => clk, rst => rst, Illegal => Illegal, irq => irq, RezOUT => rez_out,
+        port map(clk => clk, rst => rst, Illegal => Illegal, irq => irq,
                  tx => tx, rx => rx, pins => pins);
 
     irq <= irq_noise when noise_en else irq_ctl;
@@ -159,7 +158,7 @@ begin
             end if;
             uart_recv(tx, CFG, 2.0, 2 * C_PERIOD, fr);
             tb_check(fr.start_ok and fr.stop_ok and fr.bits_valid and fr.timing_ok,
-                     "tx frame " & integer'image(n) & " malformed (115 200 baud 8N1 at the 25 MHz clock)");
+                     "tx frame " & integer'image(n) & " malformed (115 200 baud 8N1 at the 50 MHz clock)");
             if n > TX_EXP'high then
                 tb_error("extra tx frame " & integer'image(fr.data));
             else

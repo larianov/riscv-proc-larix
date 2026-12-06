@@ -18,6 +18,8 @@ end entity riscvregfile;
 architecture RTL of riscvregfile is
     type   MemRam    is array (31 downto 0) of std_logic_vector(31 downto 0);
     signal mem_array : MemRam := (others => (others => '0'));
+    attribute ramstyle : string;
+    attribute ramstyle of mem_array : signal is "logic";
 begin
     clocking : process(clk) is
     begin

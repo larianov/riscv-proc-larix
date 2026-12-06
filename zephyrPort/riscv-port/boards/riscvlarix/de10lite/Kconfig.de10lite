@@ -1,2 +1,0 @@
-config BOARD_DE10LITE
-	select SOC_DE10LITE_RV32I

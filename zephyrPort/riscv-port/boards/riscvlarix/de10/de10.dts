@@ -1,10 +1,10 @@
 /dts-v1/;
 
-#include <riscvlarix/de10lite.dtsi>
+#include <riscvlarix/de10.dtsi>
 
 / {
-	model = "DE10-Lite RV32I";
-	compatible = "riscvlarix,de10lite";
+	model = "DE10 RV32I";
+	compatible = "riscvlarix,de10";
 
 	chosen {
 		zephyr,sram = &ram0;

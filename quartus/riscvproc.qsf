@@ -1,52 +1,21 @@
 # -------------------------------------------------------------------------- #
-#
-# Copyright (C) 2025  Altera Corporation. All rights reserved.
-# Your use of Altera Corporation's design tools, logic functions 
-# and other software and tools, and any partner logic 
-# functions, and any output files from any of the foregoing 
-# (including device programming or simulation files), and any 
-# associated documentation or information are expressly subject 
-# to the terms and conditions of the Altera Program License 
-# Subscription Agreement, the Altera Quartus Prime License Agreement,
-# the Altera IP License Agreement, or other applicable license
-# agreement, including, without limitation, that your use is for
-# the sole purpose of programming logic devices manufactured by
-# Altera and sold by Altera or its authorized distributors.  Please
-# refer to the Altera Software License Subscription Agreements 
-# on the Quartus Prime software download page.
-#
-# -------------------------------------------------------------------------- #
-#
-# Quartus Prime
-# Version 25.1std.0 Build 1129 10/21/2025 SC Lite Edition
-# Date created = 23:14:05  November 14, 2026
-#
-# -------------------------------------------------------------------------- #
-#
-# Notes:
-#
-# 1) The default values for assignments are stored in the file:
-#		riscvproc_assignment_defaults.qdf
-#    If this file doesn't exist, see file:
-#		assignment_defaults.qdf
-#
-# 2) Intel recommends that you do not modify this file. This
-#    file is updated automatically by the Quartus Prime software
-#    and any changes you make may be lost or overwritten.
-#
+# Quartus Prime 25.1std Lite Edition
+# Project: riscvproc
+# Board:   Terasic DE10-Nano (Cyclone V SoC 5CSEBA6U23I7)
 # -------------------------------------------------------------------------- #
 
-
-set_global_assignment -name FAMILY "MAX 10"
-set_global_assignment -name DEVICE 10M50DAF484C7G
+set_global_assignment -name FAMILY "Cyclone V"
+set_global_assignment -name DEVICE 5CSEBA6U23I7
 set_global_assignment -name TOP_LEVEL_ENTITY cpu
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION 25.1STD.0
 set_global_assignment -name PROJECT_CREATION_TIME_DATE "23:14:04  NOVEMBER 14, 2026"
 set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"
 set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
-set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
-set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
 set_global_assignment -name ERROR_CHECK_FREQUENCY_DIVISOR 256
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS_WEAK_PULLUP "AS INPUT TRI-STATED"
+
 set_global_assignment -name EDA_SIMULATION_TOOL "Questa Altera FPGA (Verilog)"
 set_global_assignment -name EDA_TIME_SCALE "1 ps" -section_id eda_simulation
 set_global_assignment -name EDA_OUTPUT_DATA_FORMAT "VERILOG HDL" -section_id eda_simulation
@@ -54,20 +23,19 @@ set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_
 set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_board_design_symbol
 set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_board_design_signal_integrity
 set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_board_design_boundary_scan
+
 set_global_assignment -name POWER_PRESET_COOLING_SOLUTION "23 MM HEAT SINK WITH 200 LFPM AIRFLOW"
 set_global_assignment -name POWER_BOARD_THERMAL_MODEL "NONE (CONSERVATIVE)"
+
 set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
 set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
 set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
-set_global_assignment -name ENABLE_OCT_DONE OFF
-set_global_assignment -name EXTERNAL_FLASH_FALLBACK_ADDRESS 00000000
-set_global_assignment -name USE_CONFIGURATION_DEVICE OFF
-set_global_assignment -name INTERNAL_FLASH_UPDATE_MODE "SINGLE IMAGE WITH ERAM"
-set_global_assignment -name CRC_ERROR_OPEN_DRAIN OFF
+
 set_global_assignment -name OUTPUT_IO_TIMING_NEAR_END_VMEAS "HALF VCCIO" -rise
 set_global_assignment -name OUTPUT_IO_TIMING_NEAR_END_VMEAS "HALF VCCIO" -fall
 set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -rise
 set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -fall
+
 set_global_assignment -name VHDL_FILE ../rtl/gpio.vhd
 set_global_assignment -name VHDL_FILE ../ip/uart_vhdl/rtl/uart_tx.vhd
 set_global_assignment -name VHDL_FILE ../ip/uart_vhdl/rtl/uart_transfer.vhd
@@ -105,4 +73,62 @@ set_global_assignment -name VHDL_FILE ../rtl/core/datapath/alu_mux.vhd
 set_global_assignment -name VHDL_FILE ../rtl/core/datapath/alu.vhd
 set_global_assignment -name VHDL_FILE ../rtl/core/control/ControlUnit.vhd
 set_global_assignment -name VHDL_FILE ../rtl/core/control/controlblock.vhd
+
+set_global_assignment -name OPTIMIZATION_MODE "AGGRESSIVE PERFORMANCE"
+set_global_assignment -name OPTIMIZATION_TECHNIQUE SPEED
+set_global_assignment -name PHYSICAL_SYNTHESIS_EFFORT NORMAL
+set_global_assignment -name PHYSICAL_SYNTHESIS_COMBO_LOGIC ON
+set_global_assignment -name PHYSICAL_SYNTHESIS_REGISTER_RETIMING ON
+set_global_assignment -name SEED 2
+
+set_location_assignment PIN_V11 -to clk
+set_location_assignment PIN_AE26 -to Illegal
+set_location_assignment PIN_V16 -to pins[2]
+set_location_assignment PIN_Y24 -to rst
+set_location_assignment PIN_V12 -to rx
+set_location_assignment PIN_E8 -to tx
+
+set_location_assignment PIN_W12 -to pins[0]
+set_location_assignment PIN_D11 -to pins[1]
+set_location_assignment PIN_D8 -to pins[3]
+set_location_assignment PIN_AH13 -to pins[4]
+set_location_assignment PIN_AF7 -to pins[5]
+set_location_assignment PIN_AH14 -to pins[6]
+set_location_assignment PIN_AF4 -to pins[7]
+set_location_assignment PIN_AH3 -to pins[8]
+set_location_assignment PIN_AD5 -to pins[9]
+set_location_assignment PIN_AG14 -to pins[10]
+set_location_assignment PIN_AE23 -to pins[11]
+set_location_assignment PIN_AE6 -to pins[12]
+set_location_assignment PIN_AD23 -to pins[13]
+set_location_assignment PIN_AE24 -to pins[14]
+set_location_assignment PIN_D12 -to pins[15]
+set_location_assignment PIN_AD20 -to pins[16]
+set_location_assignment PIN_C12 -to pins[17]
+set_location_assignment PIN_AD17 -to pins[18]
+set_location_assignment PIN_AC23 -to pins[19]
+set_location_assignment PIN_AC22 -to pins[20]
+set_location_assignment PIN_Y19 -to pins[21]
+set_location_assignment PIN_AB23 -to pins[22]
+set_location_assignment PIN_AA19 -to pins[23]
+set_location_assignment PIN_W11 -to pins[24]
+set_location_assignment PIN_AA18 -to pins[25]
+set_location_assignment PIN_W14 -to pins[26]
+set_location_assignment PIN_Y18 -to pins[27]
+set_location_assignment PIN_Y17 -to pins[28]
+set_location_assignment PIN_AB25 -to pins[29]
+set_location_assignment PIN_AB26 -to pins[30]
+set_location_assignment PIN_Y11 -to pins[31]
+set_location_assignment PIN_AA26 -to irq
+
+# ---- I/O standards ----
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to rst
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to rx
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to tx
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to Illegal
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to irq
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to pins[*]
+
+
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
