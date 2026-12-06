@@ -1,0 +1,146 @@
+[38;2;131;148;150m─────┬───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+     [38;2;131;148;150m│ [0mFile: [1mde10nano/riscvproc.qsf[0m
+[38;2;131;148;150m─────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+[38;2;131;148;150m   1[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# -------------------------------------------------------------------------- #[0m
+[38;2;131;148;150m   2[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#[0m
+[38;2;131;148;150m   3[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# Copyright (C) 2025  Altera Corporation. All rights reserved.[0m
+[38;2;131;148;150m   4[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# Your use of Altera Corporation's design tools, logic functions [0m
+[38;2;131;148;150m   5[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# and other software and tools, and any partner logic [0m
+[38;2;131;148;150m   6[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# functions, and any output files from any of the foregoing [0m
+[38;2;131;148;150m   7[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# (including device programming or simulation files), and any [0m
+[38;2;131;148;150m   8[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# associated documentation or information are expressly subject [0m
+[38;2;131;148;150m   9[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# to the terms and conditions of the Altera Program License [0m
+[38;2;131;148;150m  10[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# Subscription Agreement, the Altera Quartus Prime License Agreement,[0m
+[38;2;131;148;150m  11[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# the Altera IP License Agreement, or other applicable license[0m
+[38;2;131;148;150m  12[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# agreement, including, without limitation, that your use is for[0m
+[38;2;131;148;150m  13[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# the sole purpose of programming logic devices manufactured by[0m
+[38;2;131;148;150m  14[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# Altera and sold by Altera or its authorized distributors.  Please[0m
+[38;2;131;148;150m  15[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# refer to the Altera Software License Subscription Agreements [0m
+[38;2;131;148;150m  16[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# on the Quartus Prime software download page.[0m
+[38;2;131;148;150m  17[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#[0m
+[38;2;131;148;150m  18[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# -------------------------------------------------------------------------- #[0m
+[38;2;131;148;150m  19[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#[0m
+[38;2;131;148;150m  20[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# Quartus Prime[0m
+[38;2;131;148;150m  21[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# Version 25.1std.0 Build 1129 10/21/2025 SC Lite Edition[0m
+[38;2;131;148;150m  22[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# Date created = 18:27:17  December 06, 2026[0m
+[38;2;131;148;150m  23[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#[0m
+[38;2;131;148;150m  24[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# -------------------------------------------------------------------------- #[0m
+[38;2;131;148;150m  25[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#[0m
+[38;2;131;148;150m  26[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# Notes:[0m
+[38;2;131;148;150m  27[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#[0m
+[38;2;131;148;150m  28[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# 1) The default values for assignments are stored in the file:[0m
+[38;2;131;148;150m  29[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#       riscvproc_assignment_defaults.qdf[0m
+[38;2;131;148;150m  30[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#    If this file doesn't exist, see file:[0m
+[38;2;131;148;150m  31[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#       assignment_defaults.qdf[0m
+[38;2;131;148;150m  32[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#[0m
+[38;2;131;148;150m  33[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# 2) Intel recommends that you do not modify this file. This[0m
+[38;2;131;148;150m  34[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#    file is updated automatically by the Quartus Prime software[0m
+[38;2;131;148;150m  35[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#    and any changes you make may be lost or overwritten.[0m
+[38;2;131;148;150m  36[0m [38;2;131;148;150m│[0m [38;2;248;248;242m#[0m
+[38;2;131;148;150m  37[0m [38;2;131;148;150m│[0m [38;2;248;248;242m# -------------------------------------------------------------------------- #[0m
+[38;2;131;148;150m  38[0m [38;2;131;148;150m│[0m 
+[38;2;131;148;150m  39[0m [38;2;131;148;150m│[0m 
+[38;2;131;148;150m  40[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name FAMILY "Cyclone V"[0m
+[38;2;131;148;150m  41[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name DEVICE 5CSEBA6U23I7[0m
+[38;2;131;148;150m  42[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name TOP_LEVEL_ENTITY cpu[0m
+[38;2;131;148;150m  43[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name ORIGINAL_QUARTUS_VERSION 25.1STD.0[0m
+[38;2;131;148;150m  44[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name PROJECT_CREATION_TIME_DATE "18:27:17  DECEMBER 06, 2026"[0m
+[38;2;131;148;150m  45[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"[0m
+[38;2;131;148;150m  46[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"[0m
+[38;2;131;148;150m  47[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name MAX_CORE_JUNCTION_TEMP 100[0m
+[38;2;131;148;150m  48[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files[0m
+[38;2;131;148;150m  49[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name ERROR_CHECK_FREQUENCY_DIVISOR 256[0m
+[38;2;131;148;150m  50[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name RESERVE_ALL_UNUSED_PINS_WEAK_PULLUP "AS INPUT TRI-STATED"[0m
+[38;2;131;148;150m  51[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name OPTIMIZATION_MODE "AGGRESSIVE PERFORMANCE"[0m
+[38;2;131;148;150m  52[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name OPTIMIZATION_TECHNIQUE SPEED[0m
+[38;2;131;148;150m  53[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name PHYSICAL_SYNTHESIS_EFFORT NORMAL[0m
+[38;2;131;148;150m  54[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name PHYSICAL_SYNTHESIS_COMBO_LOGIC ON[0m
+[38;2;131;148;150m  55[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name PHYSICAL_SYNTHESIS_REGISTER_RETIMING ON[0m
+[38;2;131;148;150m  56[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name SEED 2[0m
+[38;2;131;148;150m  57[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/gpio.vhd[0m
+[38;2;131;148;150m  58[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../ip/uart_vhdl/rtl/uart_tx.vhd[0m
+[38;2;131;148;150m  59[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../ip/uart_vhdl/rtl/uart_transfer.vhd[0m
+[38;2;131;148;150m  60[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../ip/uart_vhdl/rtl/uart_rx.vhd[0m
+[38;2;131;148;150m  61[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../ip/uart_vhdl/rtl/uart.vhd[0m
+[38;2;131;148;150m  62[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../ip/uart_vhdl/rtl/fifo.vhd[0m
+[38;2;131;148;150m  63[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/UartBus.vhd[0m
+[38;2;131;148;150m  64[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/Clint.vhd[0m
+[38;2;131;148;150m  65[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/unifiedmem.vhd[0m
+[38;2;131;148;150m  66[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/ReadDatamux.vhd[0m
+[38;2;131;148;150m  67[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/RdselReg.vhd[0m
+[38;2;131;148;150m  68[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/MMIO.vhd[0m
+[38;2;131;148;150m  69[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/interselmux.vhd[0m
+[38;2;131;148;150m  70[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/cpu.vhd[0m
+[38;2;131;148;150m  71[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/bootrom.vhd[0m
+[38;2;131;148;150m  72[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/WriteBlock.vhd[0m
+[38;2;131;148;150m  73[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/ReadBlock.vhd[0m
+[38;2;131;148;150m  74[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/HazardController.vhd[0m
+[38;2;131;148;150m  75[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/flopenrc.vhd[0m
+[38;2;131;148;150m  76[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/core.vhd[0m
+[38;2;131;148;150m  77[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/ZeroGen.vhd[0m
+[38;2;131;148;150m  78[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/SrcAMux.vhd[0m
+[38;2;131;148;150m  79[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/riscvregfile.vhd[0m
+[38;2;131;148;150m  80[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/result_mux.vhd[0m
+[38;2;131;148;150m  81[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/PCTarget.vhd[0m
+[38;2;131;148;150m  82[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/PCPlus4.vhd[0m
+[38;2;131;148;150m  83[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/Pc_mux.vhd[0m
+[38;2;131;148;150m  84[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/pc.vhd[0m
+[38;2;131;148;150m  85[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/MuxJalr.vhd[0m
+[38;2;131;148;150m  86[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/MuxHazardForwarding.vhd[0m
+[38;2;131;148;150m  87[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/ImmGen.vhd[0m
+[38;2;131;148;150m  88[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/DataPath.vhd[0m
+[38;2;131;148;150m  89[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/CSRblock.vhd[0m
+[38;2;131;148;150m  90[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/alu_mux.vhd[0m
+[38;2;131;148;150m  91[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/datapath/alu.vhd[0m
+[38;2;131;148;150m  92[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/control/ControlUnit.vhd[0m
+[38;2;131;148;150m  93[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name VHDL_FILE ../../rtl/core/control/controlblock.vhd[0m
+[38;2;131;148;150m  94[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_V11 -to clk[0m
+[38;2;131;148;150m  95[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_Y24 -to rst[0m
+[38;2;131;148;150m  96[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AE26 -to Illegal[0m
+[38;2;131;148;150m  97[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_V12 -to rx[0m
+[38;2;131;148;150m  98[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_E8 -to tx[0m
+[38;2;131;148;150m  99[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AA26 -to irq[0m
+[38;2;131;148;150m 100[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_W12 -to pins[0][0m
+[38;2;131;148;150m 101[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_D11 -to pins[1][0m
+[38;2;131;148;150m 102[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_V16 -to pins[2][0m
+[38;2;131;148;150m 103[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_D8 -to pins[3][0m
+[38;2;131;148;150m 104[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AH13 -to pins[4][0m
+[38;2;131;148;150m 105[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AF7 -to pins[5][0m
+[38;2;131;148;150m 106[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AH14 -to pins[6][0m
+[38;2;131;148;150m 107[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AF4 -to pins[7][0m
+[38;2;131;148;150m 108[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AH3 -to pins[8][0m
+[38;2;131;148;150m 109[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AD5 -to pins[9][0m
+[38;2;131;148;150m 110[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AG14 -to pins[10][0m
+[38;2;131;148;150m 111[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AE23 -to pins[11][0m
+[38;2;131;148;150m 112[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AE6 -to pins[12][0m
+[38;2;131;148;150m 113[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AD23 -to pins[13][0m
+[38;2;131;148;150m 114[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AE24 -to pins[14][0m
+[38;2;131;148;150m 115[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_D12 -to pins[15][0m
+[38;2;131;148;150m 116[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AD20 -to pins[16][0m
+[38;2;131;148;150m 117[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_C12 -to pins[17][0m
+[38;2;131;148;150m 118[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AD17 -to pins[18][0m
+[38;2;131;148;150m 119[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AC23 -to pins[19][0m
+[38;2;131;148;150m 120[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AC22 -to pins[20][0m
+[38;2;131;148;150m 121[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_Y19 -to pins[21][0m
+[38;2;131;148;150m 122[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AB23 -to pins[22][0m
+[38;2;131;148;150m 123[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AA19 -to pins[23][0m
+[38;2;131;148;150m 124[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_W11 -to pins[24][0m
+[38;2;131;148;150m 125[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AA18 -to pins[25][0m
+[38;2;131;148;150m 126[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_W14 -to pins[26][0m
+[38;2;131;148;150m 127[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_Y18 -to pins[27][0m
+[38;2;131;148;150m 128[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_Y17 -to pins[28][0m
+[38;2;131;148;150m 129[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AB25 -to pins[29][0m
+[38;2;131;148;150m 130[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_AB26 -to pins[30][0m
+[38;2;131;148;150m 131[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_location_assignment PIN_Y11 -to pins[31][0m
+[38;2;131;148;150m 132[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to clk[0m
+[38;2;131;148;150m 133[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to rst[0m
+[38;2;131;148;150m 134[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to rx[0m
+[38;2;131;148;150m 135[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to tx[0m
+[38;2;131;148;150m 136[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to Illegal[0m
+[38;2;131;148;150m 137[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to irq[0m
+[38;2;131;148;150m 138[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to pins[*][0m
+[38;2;131;148;150m 139[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top[0m
+[38;2;131;148;150m 140[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top[0m
+[38;2;131;148;150m 141[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top[0m
+[38;2;131;148;150m 142[0m [38;2;131;148;150m│[0m [38;2;248;248;242mset_global_assignment -name PARTITION_COLOR 16764057 -section_id Top[0m
+[38;2;131;148;150m─────┴───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
