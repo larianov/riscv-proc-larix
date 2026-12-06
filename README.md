@@ -120,8 +120,9 @@ with their instruction (`RegWriteD → E → M → W`, ..., and `DefineRead` D �
 `DefineRead_M` so a UART read pops a byte only for a real load); `controlblock` keeps its own ID/EX copies of Branch, Jump,
 MRET, MemWrite and the instruction, and the EX/MEM copy of MemWrite.
 
-The register file is written on the **falling** edge: the instruction in W writes in the first half of the cycle and
-the instruction in D reads the new value in the second half, so W → D needs no forwarding.
+The register file is written on the **rising** edge, at the end of the W cycle. A read port whose index equals the
+write index while `write_en` = 1 (and the index is not `x0`) shows `write_In` directly (write-through bypass), so the
+instruction in D still reads the value W writes in the same cycle and W → D needs no forwarding.
 
 ### Hazards (`HazardController.vhd`)
 
@@ -212,7 +213,7 @@ cpu
 | `PCTarget` | `PCTarget.vhd` | base + ImmExt. |
 | `ZeroGen` | `ZeroGen.vhd` | Clears bit 0 of the target (needed by `jalr`, harmless for the rest). |
 | `Pc_mux` | `Pc_mux.vhd` | Next PC (`PCsrcE`): `00` PCPlus4F, `01` jump/branch target from E, `10` `mtvec` (trap), `11` `mepc` (`mret`). |
-| `riscvregfile` | `riscvregfile.vhd` | 32 × 32-bit registers, 2 asynchronous reads (D), 1 write on the **falling** clock edge (W), `x0` always 0. |
+| `riscvregfile` | `riscvregfile.vhd` | 32 × 32-bit registers, 2 asynchronous reads (D), 1 write on the **rising** clock edge (W) with write-through bypass to the read ports (same index, `write_en` = 1, not `x0`), `x0` always 0. |
 | `MuxHazardForwarding` | `MuxHazardForwarding.vhd` | Operand of E (`ForwardXE`): `00` RDxE from the register file, `01` ResultW, `10` ALUResultM. |
 | `ImmGen` | `ImmGen.vhd` | Immediate (`ImmSrc`): `000` I, `001` S, `010` B, `011` J, `100` U. |
 | `SrcAMux` | `SrcAMux.vhd` | ALU input A (`ASrc`): `00` RD1, `01` PC (`auipc`), `10` 0 (`lui`). |
@@ -518,7 +519,7 @@ ghdl -a --std=08 cpu_fib_tb.vhd && ghdl --elab-run --std=08 cpu_fib_tb --assert-
 | `small_blocks_tb` | `pc` (sync reset to `0x1000` with all-ones on `PCNext`, reset mid-run, `en` = 0 holds, reset wins over stall), `PCPlus4`, `PCTarget`, `ZeroGen`, `MuxJalr`, `Pc_mux`, `alu_mux`, `SrcAMux`, `result_mux`, `MuxHazardForwarding`: every select with distinct random inputs; `flopenrc` (32 and 1 bit): reset, load, flush, stall, `clr` ignored while stalled; `RdselReg`: asynchronous reset (clears without a clock edge, no load while held), one-cycle delay, holds between edges, reset mid-run |
 | `readblock_tb` | every funct3 × offset × directed + random words: lb/lh/lw/lbu/lhu, sign/zero extension, misaligned → 0 |
 | `writeblock_tb` | every MemWrite × funct3 × offset × directed + random data: byte enables, lane data, misaligned → no write |
-| `riscvregfile_tb` | all registers, x0 hard-wired, write enable, write on the **falling** edge: old value before it, new value readable in the same cycle (no W→D forwarding needed), both ports, 5000 random writes/reads vs. a shadow model |
+| `riscvregfile_tb` | all registers, x0 hard-wired, write enable, write on the **rising** edge (`write_In` changed after the falling edge must be the stored value), write-through bypass in the same cycle (follows `write_In`, never for `x0`, never with `write_en` = 0, not on the port reading another register), both ports, 5000 random writes/reads vs. a shadow model |
 | `bootrom_tb` | `boot.hex` loaded by the test itself + the two boot instructions from this README, both ports addressed differently, synchronous reads (outputs hold until the edge), wraparound, byte offsets, random addresses |
 | `unifiedmem_tb` | file contents on both ports, synchronous reads (outputs hold until the edge), every byte-enable combination, data write visible on the instruction port from the next edge, read-during-write accepts old or new word, random writes/reads vs. a shadow model |
 | `mmio_tb` | every region at base−1 / base / end / end+1 × all 16 `MemWrite` values (RAM, UART and CLINT get the byte lanes), random addresses near region edges, instruction source, every select code of `interselmux` and `ReadDatamux` |
