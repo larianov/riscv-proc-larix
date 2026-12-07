@@ -4,19 +4,6 @@
     python bench/run_board.py /dev/ttyACM0                     all images in bench/out
     python bench/run_board.py /dev/ttyACM0 --only sched,swap   only these
     python bench/run_board.py /dev/ttyACM0 --attempts 5
-
-Needs pyserial: run it from zephyrPort/ (direnv loads shell.nix) or through
-`nix-shell shell.nix --run "python bench/run_board.py ..."`.
-
-For every image:
-  1. asks you to toggle the rst switch and waits for the boot ROM's ready byte 0x27
-     (bootC/boot.c sends it after reset, then waits for an image);
-  2. sends the image with the bootC loader protocol (same as bootC/loader/rp2040_bridge/uart.sh):
-     magic 0xA55AAA55, number of words, the words, CRC32, all little-endian.
-     0x72 = loaded and started, 0x27 = rejected (bad CRC), the ROM waits again;
-  3. records the output until the benchmark's end marker, a crash, a timeout or silence.
-A run that does not end with the success marker is repeated from step 1, up to --attempts times.
-The log of the last attempt is kept either way, and the summary at the end lists every result.
 """
 import argparse
 import re
@@ -43,10 +30,6 @@ CRASH = re.compile(r"ZEPHYR FATAL ERROR|>>> ZEPHYR FATAL|Halting system|mcause:"
 PASS = "PROJECT EXECUTION SUCCESSFUL"
 FAIL = "PROJECT EXECUTION FAILED"
 
-# How each benchmark ends. Default: the ztest / TC_END_REPORT line.
-#   ("text", s)       success when s appears
-#   ("line", s)       success when a line is exactly s
-#   ("count", s, n)   success when s appeared n times (thread_metric never stops by itself)
 END = {
     "sched": ("line", "fin"),
     "swap": ("text", "SWAP samples="),

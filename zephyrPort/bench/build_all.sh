@@ -6,14 +6,6 @@
 #   ./build_all.sh sys_kernel sched only these
 #   JOBS=2 ./build_all.sh           ninja jobs per build (default 4)
 #
-# Variants are the ones in each benchmark's tests.yaml (extra_configs /
-# extra_args), so the numbers are comparable with upstream results.
-# Runs inside ../shell.nix (same SDK as the normal app build).
-#
-# Not in the list (impossible on this CPU): ipi_metric, sched_cpu_mask (need
-# SMP), sched_userspace and every *.userspace variant (need userspace + PMP),
-# pmu (arm64 only), cmsis_dsp (ARM only), psa_crypto (needs the mbedtls module,
-# not fetched: the west filter is +picolibc only).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 PORT=$(dirname "$HERE")                    # zephyrPort
@@ -24,12 +16,9 @@ fi
 B=$PORT/zephyr/tests/benchmarks
 OUT=$HERE/out
 JOBS=${JOBS:-4}
-# thread_metric measures in windows of TM_TEST_DURATION seconds (30 upstream). 10 s here keeps
-# the 8 tests at ~40 s each on the board; to compare with published 30 s results, multiply by 3.
 TM="-DEXTRA_CFLAGS=-DTM_TEST_DURATION=10"
 mkdir -p "$OUT"
 
-# name | source dir | extra cmake args
 LIST="
 latency_measure            |$B/latency_measure          |
 latency_measure_objcore    |$B/latency_measure          |-DCONFIG_OBJ_CORE=y -DCONFIG_OBJ_CORE_STATS=y
