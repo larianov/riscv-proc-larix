@@ -1,0 +1,50 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+thread.yield.preemptive.ctx.k_to_k       - Context switch via k_yield                         :     254 cycles ,     5080 ns : 
+thread.yield.cooperative.ctx.k_to_k      - Context switch via k_yield                         :     255 cycles ,     5107 ns : 
+isr.resume.interrupted.thread.kernel     - Return from ISR to interrupted thread              :     198 cycles ,     3979 ns : 
+isr.resume.different.thread.kernel       - Return from ISR to another thread                  :     215 cycles ,     4319 ns : 
+thread.create.kernel.from.kernel         - Create thread                                      :    2286 cycles ,    45739 ns : 
+thread.start.kernel.from.kernel          - Start thread                                       :     370 cycles ,     7419 ns : 
+thread.suspend.kernel.from.kernel        - Suspend thread                                     :     249 cycles ,     4999 ns : 
+thread.resume.kernel.from.kernel         - Resume thread                                      :     286 cycles ,     5739 ns : 
+thread.abort.kernel.from.kernel          - Abort thread                                       :     443 cycles ,     8879 ns : 
+fifo.put.immediate.kernel                - Add data to FIFO (no ctx switch)                   :      72 cycles ,     1459 ns : 
+fifo.get.immediate.kernel                - Get data from FIFO (no ctx switch)                 :      54 cycles ,     1099 ns : 
+fifo.put.alloc.immediate.kernel          - Allocate to add data to FIFO (no ctx switch)       :     491 cycles ,     9820 ns : 
+fifo.get.free.immediate.kernel           - Free when getting data from FIFO (no ctx switch)   :    2501 cycles ,    50020 ns : 
+fifo.get.blocking.k_to_k                 - Get data from FIFO (w/ ctx switch)                 :     417 cycles ,     8359 ns : 
+fifo.put.wake+ctx.k_to_k                 - Add data to FIFO (w/ ctx switch)                   :     385 cycles ,     7700 ns : 
+fifo.get.free.blocking.k_to_k            - Free when getting data from FIFO (w/ ctx switch)   :     418 cycles ,     8360 ns : 
+fifo.put.alloc.wake+ctx.k_to_k           - Allocate to add data to FIFO (w/ ctx switch)       :     385 cycles ,     7700 ns : 
+lifo.put.immediate.kernel                - Add data to LIFO (no ctx switch)                   :      73 cycles ,     1479 ns : 
+lifo.get.immediate.kernel                - Get data from LIFO (no ctx switch)                 :      54 cycles ,     1099 ns : 
+lifo.put.alloc.immediate.kernel          - Allocate to add data to LIFO (no ctx switch)       :     492 cycles ,     9840 ns : 
+lifo.get.free.immediate.kernel           - Free when getting data from LIFO (no ctx switch)   :    2501 cycles ,    50020 ns : 
+lifo.get.blocking.k_to_k                 - Get data from LIFO (w/ ctx switch)                 :     417 cycles ,     8359 ns : 
+lifo.put.wake+ctx.k_to_k                 - Add data to LIFO (w/ ctx switch)                   :     386 cycles ,     7720 ns : 
+lifo.get.free.blocking.k_to_k            - Free when getting data from LIFO (w/ ctx switch)   :     418 cycles ,     8360 ns : 
+lifo.put.alloc.wake+ctx.k_to_k           - Allocate to add data to LIFO (w/ ctx switch)       :     386 cycles ,     7720 ns : 
+events.post.immediate.kernel             - Post events (nothing wakes)                        :     109 cycles ,     2180 ns : 
+events.set.immediate.kernel              - Set events (nothing wakes)                         :     109 cycles ,     2180 ns : 
+events.wait.immediate.kernel             - Wait for any events (no ctx switch)                :      81 cycles ,     1620 ns : 
+events.wait_all.immediate.kernel         - Wait for all events (no ctx switch)                :      80 cycles ,     1600 ns : 
+events.wait.blocking.k_to_k              - Wait for any events (w/ ctx switch)                :     422 cycles ,     8459 ns : 
+events.set.wake+ctx.k_to_k               - Set events (w/ ctx switch)                         :     465 cycles ,     9319 ns : 
+events.wait_all.blocking.k_to_k          - Wait for all events (w/ ctx switch)                :     454 cycles ,     9080 ns : 
+events.post.wake+ctx.k_to_k              - Post events (w/ ctx switch)                        :     493 cycles ,     9860 ns : 
+semaphore.give.immediate.kernel          - Give a semaphore (no waiters)                      :      34 cycles ,      680 ns : 
+semaphore.take.immediate.kernel          - Take a semaphore (no blocking)                     :      34 cycles ,      680 ns : 
+semaphore.take.blocking.k_to_k           - Take a semaphore (context switch)                  :     379 cycles ,     7580 ns : 
+semaphore.give.wake+ctx.k_to_k           - Give a semaphore (context switch)                  :     323 cycles ,     6479 ns : 
+condvar.wait.blocking.k_to_k             - Wait for a condvar (context switch)                :     483 cycles ,     9660 ns : 
+condvar.signal.wake+ctx.k_to_k           - Signal a condvar (context switch)                  :     424 cycles ,     8480 ns : 
+stack.push.immediate.kernel              - Add data to k_stack (no ctx switch)                :      38 cycles ,      779 ns : 
+stack.pop.immediate.kernel               - Get data from k_stack (no ctx switch)              :      28 cycles ,      579 ns : 
+stack.pop.blocking.k_to_k                - Get data from k_stack (w/ ctx switch)              :     415 cycles ,     8319 ns : 
+stack.push.wake+ctx.k_to_k               - Add data to k_stack (w/ ctx switch)                :     372 cycles ,     7440 ns : 
+mutex.lock.immediate.recursive.kernel    - Lock a mutex                                       :      64 cycles ,     1280 ns : 
+mutex.unlock.immediate.recursive.kernel  - Unlock a mutex                                     :      42 cycles ,      841 ns : 
+heap.malloc.immediate                    - Average time for heap malloc                       :     380 cycles ,     7600 ns : 
+heap.free.immediate                      - Average time for heap free                         :    2443 cycles ,    48860 ns : 
+===================================================================
+PROJECT EXECUTION SUCCESSFUL

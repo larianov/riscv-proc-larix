@@ -71,7 +71,8 @@ model). Preview images: `chromium --headless --screenshot --window-size=3000,180
 | `rtl/core/datapath/` | DataPath and its blocks (ALU, regfile, ImmGen, CSR, PC, muxes) |
 | `rtl/core/control/`  | controlblock, ControlUnit (instruction decoder) |
 | `tb_ci_cd/`  | Automatic tests, one per block, run by CI |
-| `tb_uni/`    | Testbenches for the university task (fibonacci program in `hex.hex`) |
+| `tb_zephyr/` | Zephyr smoke test on the whole CPU in GHDL (`smoke/` app, `cpu_zephyr_tb`), run by CI |
+| `tb_uni/beforeweek6/` | Old testbenches for the university task (fibonacci program in `hex.hex`), not run by CI |
 | `docs/`      | Interactive schematic `cpu.html` + preview images; `docs/single_cycle/`: archived single-cycle docs |
 | `ip/uart_vhdl/` | UART core, imported from its own project (MIT, own README): `rtl/` is used by `UartBus` |
 | `quartus/`   | Quartus project |
@@ -453,6 +454,31 @@ Every source must be cleared before `mret`, or the handler is entered again: the
 `mtimecmp`, the software interrupt by writing 0 to `msip`. The external `irq` has no acknowledge from software yet,
 so its source must drop it.
 
+## Zephyr
+
+The CPU runs Zephyr (v4.5.0-6191-gc22f7f2ba5f1, tickless): board `de10`, SoC, UART and GPIO drivers in
+[`zephyrPort/riscv-port/`](zephyrPort/riscv-port/), loaded into RAM over the UART by the boot ROM loader
+([`bootC/`](bootC/)). Measured on the board at 50 MHz; a cycle is a CPU clock (the CLINT `mtime` counts every
+clock). All tables, the setup and how to reproduce: [`docs/zephyr/benchmarks.md`](docs/zephyr/benchmarks.md).
+
+| What | Result |
+|---|---|
+| Context switch (`k_yield`, thread to thread) | 127 cycles (2.5 µs) |
+| Raw `z_swap` | 74 cycles |
+| Return from ISR to the interrupted thread / to another thread | 51 / 86 cycles |
+| Timer interrupt, whole round trip | 1201 cycles |
+| Semaphore give / take, no waiter | 34 / 34 cycles |
+| Semaphore give that wakes a thread (with switch) | 197 cycles |
+| Thread create / start | 279 / 244 cycles |
+| `k_heap` alloc / free | 556 / 531 cycles |
+| Thread-Metric preemptive scheduling, per 30 s | ≈ 7.17 M |
+| Kernel image with threads, timers, sems, mutexes, heap, work queue, libc | 35 780 B of the 128 KiB RAM |
+
+Kernel test suites ([`benches/`](benches/)): `kernel_common` passes all 12 suites (74 tests); `kernel_context`
+passes except `test_cpu_idle` and `test_cpu_idle_atomic`, see [Known gaps](#known-gaps).
+`app_kernel` and `kernel_latency` do not fit into the RAM, and the SMP, userspace and ARM-only benchmarks cannot
+run on this CPU.
+
 ## Run the tests
 
 ```sh
@@ -502,11 +528,20 @@ bash ip/uart_vhdl/sim/run_ghdl.sh   # UART core regression: FIFO and 8N1 / 8E1 /
 sh tb_ci_cd/synth_check.sh          # ghdl --synth of cpu: fails on errors, latches, multiple drivers
 ```
 
-Fibonacci program on the whole CPU (the university task), expects fib(20) = 6765 in a0:
+Zephyr on the whole CPU (CI job `zephyr-sim`): `build.sh` builds `tb_zephyr/smoke` for the board `de10` into
+`smoke.hex` (needs the west workspace in `zephyrPort/`, runs in its `shell.nix`), `run.sh` loads it into the RAM,
+boots it and checks the UART output for the banner, the result line and `SMOKE PASS` (~1.5 M cycles, ~1 min):
 
 ```sh
-cd tb_uni
-for f in $(grep -v '^#' ../tb_ci_cd/rtl.list); do ghdl -a --std=08 ../rtl/$f.vhd; done
+tb_zephyr/build.sh
+sh tb_zephyr/run.sh
+```
+
+Fibonacci program on the whole CPU (the old university task, not in CI), expects fib(20) = 6765 in a0:
+
+```sh
+cd tb_uni/beforeweek6
+for f in $(grep -v '^#' ../../tb_ci_cd/rtl.list); do ghdl -a --std=08 ../../rtl/$f.vhd; done
 ghdl -a --std=08 cpu_fib_tb.vhd && ghdl --elab-run --std=08 cpu_fib_tb --assert-level=error
 ```
 
@@ -538,7 +573,7 @@ ghdl -a --std=08 cpu_fib_tb.vhd && ghdl --elab-run --std=08 cpu_fib_tb --assert-
 
 Everything is checked through ports where possible. The pipelined core has no retire port, so `core_tb` and
 `cpu_boot_tb` read the register file write port, and `cpu_boot_tb` the PC, with VHDL-2008 external names (read only);
-`cpu_fib_tb` (in `tb_uni`) uses external names too. The core tests check architectural results, not cycles: a
+`cpu_fib_tb` (in `tb_uni/beforeweek6`) and `cpu_zephyr_tb` (in `tb_zephyr`) use external names too. The core tests check architectural results, not cycles: a
 pipeline must give the same results as executing one instruction at a time. `Illegal` is a decode-stage flag that is
 also 1 for pipeline bubbles, so it is only checked in `controlunit_tb` / `controlblock_tb`.
 
@@ -562,5 +597,8 @@ Things that are not in step with the RTL yet:
   ROM jumps into an empty RAM. Only the testbenches put a program there.
 - `quartus/riscvproc.qsf` no longer names `riscvproc.sdc` (`SDC_FILE`); the Timing Analyzer still picks up
   `<revision>.sdc` by default.
+- `wfi` is a no-op, so the CPU never waits for an interrupt: Zephyr's idle thread spins, and the `kernel_context`
+  tests `test_cpu_idle` / `test_cpu_idle_atomic` fail: `k_cpu_idle()` returns before the timer interrupt
+  ("The CPU was waken spuriously too many times").
 - `controlblock` still registers `instrE` (its ID/EX instr lane) but nothing reads it since the branch condition moved
   to `DataPath`; synthesis removes it.

@@ -1,0 +1,4 @@
+build/
+smoke.hex
+work/
+*.log

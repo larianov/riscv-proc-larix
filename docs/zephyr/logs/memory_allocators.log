@@ -1,0 +1,117 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+k_heap #####################################################
+alloc ======================================================
+	Sample size:1000, total cycles: 556000.000
+	Mean(u): 556.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 556 (run #1)
+	Max: 556 (run #1)
+	Cold (first run): 556.000
+free =======================================================
+	Sample size:1000, total cycles: 531000.000
+	Mean(u): 531.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 531 (run #1)
+	Max: 531 (run #1)
+	Cold (first run): 531.000
+realloc ====================================================
+	Sample size:1000, total cycles: 815000.000
+	Mean(u): 815.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 815 (run #1)
+	Max: 815 (run #1)
+	Cold (first run): 815.000
+k_mem_slab #################################################
+alloc ======================================================
+	Sample size:1000, total cycles: 127000.000
+	Mean(u): 127.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 127 (run #1)
+	Max: 127 (run #1)
+	Cold (first run): 127.000
+free =======================================================
+	Sample size:1000, total cycles: 114000.000
+	Mean(u): 114.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 114 (run #1)
+	Max: 114 (run #1)
+	Cold (first run): 114.000
+mem_blocks #################################################
+alloc ======================================================
+	Sample size:1000, total cycles: 235000.000
+	Mean(u): 235.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 235 (run #1)
+	Max: 235 (run #1)
+	Cold (first run): 235.000
+free =======================================================
+	Sample size:1000, total cycles: 126000.000
+	Mean(u): 126.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 126 (run #1)
+	Max: 126 (run #1)
+	Cold (first run): 126.000
+mempool ####################################################
+alloc ======================================================
+	Sample size:1000, total cycles: 500000.000
+	Mean(u): 500.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 500 (run #1)
+	Max: 500 (run #1)
+	Cold (first run): 500.000
+free =======================================================
+	Sample size:1000, total cycles: 501000.000
+	Mean(u): 501.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 501 (run #1)
+	Max: 501 (run #1)
+	Cold (first run): 501.000
+realloc ====================================================
+	Sample size:1000, total cycles: 699000.000
+	Mean(u): 699.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 699 (run #1)
+	Max: 699 (run #1)
+	Cold (first run): 699.000
+sys_heap ###################################################
+alloc ======================================================
+	Sample size:1000, total cycles: 450000.000
+	Mean(u): 450.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 450 (run #1)
+	Max: 450 (run #1)
+	Cold (first run): 450.000
+free =======================================================
+	Sample size:1000, total cycles: 484000.000
+	Mean(u): 484.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 484 (run #1)
+	Max: 484 (run #1)
+	Cold (first run): 484.000
+realloc ====================================================
+	Sample size:1000, total cycles: 669000.000
+	Mean(u): 669.000
+	Standard deviation(s): 0.000
+	Standard Error(SE): 0.000
+	Min: 669 (run #1)
+	Max: 669 (run #1)
+	Cold (first run): 669.000
+
+------ TESTSUITE SUMMARY START ------
+
+------ TESTSUITE SUMMARY END ------
+
+===================================================================
+PROJECT EXECUTION SUCCESSFUL

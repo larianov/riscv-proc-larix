@@ -1,0 +1,29 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+Running TESTSUITE dlist_perf
+===================================================================
+START - test_dlist_container
+ PASS - test_dlist_container in 0.001 seconds
+===================================================================
+START - test_dlist_for_each
+ PASS - test_dlist_for_each in 0.001 seconds
+===================================================================
+START - test_dlist_insert_and_remove
+ PASS - test_dlist_insert_and_remove in 0.001 seconds
+===================================================================
+START - test_dlist_peak_head_tail
+ PASS - test_dlist_peak_head_tail in 0.001 seconds
+===================================================================
+TESTSUITE dlist_perf succeeded
+
+------ TESTSUITE SUMMARY START ------
+
+SUITE PASS - 100.00% [dlist_perf]: pass = 4, fail = 0, skip = 0, total = 4 duration = 0.004 seconds
+ - PASS - [dlist_perf.test_dlist_container] duration = 0.001 seconds
+ - PASS - [dlist_perf.test_dlist_for_each] duration = 0.001 seconds
+ - PASS - [dlist_perf.test_dlist_insert_and_remove] duration = 0.001 seconds
+ - PASS - [dlist_perf.test_dlist_peak_head_tail] duration = 0.001 seconds
+
+------ TESTSUITE SUMMARY END ------
+
+===================================================================
+PROJECT EXECUTION SUCCESSFUL

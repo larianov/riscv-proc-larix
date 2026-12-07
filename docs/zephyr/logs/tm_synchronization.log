@@ -1,0 +1,9 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+**** Thread-Metric Synchronization Processing Test **** Relative Time: 10
+Time Period Total:  6495853
+
+**** Thread-Metric Synchronization Processing Test **** Relative Time: 20
+Time Period Total:  6495009
+
+**** Thread-Metric Synchronization Processing Test **** Relative Time: 30
+Time Period Total:  6495008

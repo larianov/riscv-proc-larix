@@ -1,5 +1,5 @@
 # RTL files in dependency order, relative to rtl/, without .vhd. One list for run.sh, synth_check.sh
-# and ci.yml (tb_uni step). New RTL file = add it here and draw it in docs/cpu.html.
+# and tb_zephyr/run.sh. New RTL file = add it here and draw it in docs/cpu.html.
 core/flopenrc
 core/HazardController
 core/datapath/MuxHazardForwarding

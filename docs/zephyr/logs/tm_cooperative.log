@@ -1,0 +1,24 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+**** Thread-Metric Cooperative Scheduling Test **** Relative Time: 10
+tm_cooperative_thread_0_counter: 787767
+tm_cooperative_thread_1_counter: 787767
+tm_cooperative_thread_2_counter: 787767
+tm_cooperative_thread_3_counter: 787766
+tm_cooperative_thread_4_counter: 787766
+Time Period Total:  3938833
+
+**** Thread-Metric Cooperative Scheduling Test **** Relative Time: 20
+tm_cooperative_thread_0_counter: 1575551
+tm_cooperative_thread_1_counter: 1575551
+tm_cooperative_thread_2_counter: 1575551
+tm_cooperative_thread_3_counter: 1575550
+tm_cooperative_thread_4_counter: 1575550
+Time Period Total:  3938920
+
+**** Thread-Metric Cooperative Scheduling Test **** Relative Time: 30
+tm_cooperative_thread_0_counter: 2363301
+tm_cooperative_thread_1_counter: 2363301
+tm_cooperative_thread_2_counter: 2363301
+tm_cooperative_thread_3_counter: 2363300
+tm_cooperative_thread_4_counter: 2363300
+Time Period Total:  3938750
