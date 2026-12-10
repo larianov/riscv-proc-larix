@@ -27,7 +27,7 @@ begin
     begin
         wait for 20 ns;
         rst <= '0';
-        for i in 1 to 1000 loop
+        for i in 1 to 100000 loop
             wait until falling_edge(clk);
         end loop;
         std.env.finish;
