@@ -10,3 +10,4 @@ simulation
 c5_pin*
 ip/uart_vhdl/sim/build
 *.qws
+*.ghw
