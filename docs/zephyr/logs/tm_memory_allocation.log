@@ -1,0 +1,9 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+**** Thread-Metric Memory Allocation Test **** Relative Time: 10
+Time Period Total:  5001320
+
+**** Thread-Metric Memory Allocation Test **** Relative Time: 20
+Time Period Total:  5001548
+
+**** Thread-Metric Memory Allocation Test **** Relative Time: 30
+Time Period Total:  5001547

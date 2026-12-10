@@ -1,0 +1,29 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+Time Measurements for simple sched queues
+Timing results: Clock frequency: 50 MHz
+------------------------------------
+Add threads of decreasing priority
+    Minimum :      76 cycles (   1520 nsec)
+    Maximum :     967 cycles (  19340 nsec)
+    Average :     521 cycles (  10420 nsec)
+    Std Deviation:     259 cycles (   5180 nsec)
+------------------------------------
+Remove threads of decreasing priority
+    Minimum :      64 cycles (   1280 nsec)
+    Maximum :      64 cycles (   1280 nsec)
+    Average :      64 cycles (   1280 nsec)
+    Std Deviation:       0 cycles (      0 nsec)
+------------------------------------
+Add threads of increasing priority
+    Minimum :      76 cycles (   1520 nsec)
+    Maximum :     142 cycles (   2840 nsec)
+    Average :     114 cycles (   2280 nsec)
+    Std Deviation:      18 cycles (    360 nsec)
+------------------------------------
+Remove threads of increasing priority
+    Minimum :      64 cycles (   1280 nsec)
+    Maximum :      64 cycles (   1280 nsec)
+    Average :      64 cycles (   1280 nsec)
+    Std Deviation:       0 cycles (      0 nsec)
+===================================================================
+PROJECT EXECUTION SUCCESSFUL

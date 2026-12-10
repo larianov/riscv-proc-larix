@@ -16,17 +16,21 @@ entity riscvregfile is
 end entity riscvregfile;
 
 architecture RTL of riscvregfile is
+    constant zeros : std_logic_vector(4 downto 0) := (others => '0');
+    
     type   MemRam    is array (31 downto 0) of std_logic_vector(31 downto 0);
     signal mem_array : MemRam := (others => (others => '0'));
+    attribute ramstyle : string;
+    attribute ramstyle of mem_array : signal is "logic";
 begin
     clocking : process(clk) is
     begin
-        if falling_edge(clk) then
+        if rising_edge(clk) then
             if write_en = '1' and TO_INTEGER(UNSIGNED(write_idx)) /= 0 then
                 mem_array(TO_INTEGER(UNSIGNED(write_idx))) <= write_In;
             end if;
         end if;
     end process clocking;
-    read_out_first  <= mem_array(TO_INTEGER(UNSIGNED(read_idx_first)));
-    read_out_second <= mem_array(TO_INTEGER(UNSIGNED(read_idx_second)));
+    read_out_first  <= write_In when write_en = '1' and write_idx = read_idx_first and read_idx_first /= zeros else mem_array(TO_INTEGER(UNSIGNED(read_idx_first))) ;
+    read_out_second  <= write_In when write_en = '1' and write_idx = read_idx_second and read_idx_second /= zeros else mem_array(TO_INTEGER(UNSIGNED(read_idx_second))) ;
 end architecture RTL;

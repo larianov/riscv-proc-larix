@@ -9,7 +9,7 @@
 --        UART  0x1000_0000..0x1000_00FF  010  WE_2 = any MemWrite bit, RE_UART = DefineRead
 --        GPIO  0x1000_1000..0x1000_10FF  101  We_5 = any MemWrite bit
 --        RAM   0x8000_0000..             000  WE3M_1 = MemWrite (byte lanes)
---        else                            101  none
+--        else                            111  none (ReadDatamux returns 0)
 --   F2 at most one write enable group is active, and none when MemWrite = 0000
 --   F3 instruction source: PC in ROM -> boot ROM, PC >= 0x8000_0000 -> RAM, else 0x0000_0000
 --   F4 interselmux: 00 boot, 01 RAM, else 0;  ReadDatamux: 000..101 the six sources, else 0
@@ -128,7 +128,7 @@ begin
                 when R_PLIC  => e_sel := "011"; e_dat := D_PLIC;  e3 := any;
                 when R_CLINT => e_sel := "100"; e_dat := D_CLINT; e_clint := mw;
                 when R_GPIO  => e_sel := "101"; e_dat := D_GPIO;  e5 := any;
-                when R_NONE  => e_sel := "101"; e_dat := D_GPIO;
+                when R_NONE  => e_sel := "111"; e_dat := x"00000000";
             end case;
             if corrupt then e_sel := not e_sel; end if;
             addr     <= a;

@@ -9,6 +9,9 @@
 //    A pipeline-register bar ("lanes") draws several flopenrc instances as one block: each lane has the
 //    instance's d / q as <lane>_d / <lane>_q (width = its WIDTH generic), clk / rst / clr / en are shared
 //    and must be connected the same way in every lane.
+//    A logic block may also draw a group of assignments as one block ("logic.merge": the left-hand sides that stay
+//    inside it, e.g. br_eq / br_lt / br_ltu / br_cond inside the branch comparator whose output is br_taken). Its pins
+//    are every name the group reads or drives except those internal ones, which nothing else may use.
 // 3. (with a dump) the page's JS copy of ControlUnit gives the same outputs as ControlUnit.vhd for every
 //    opcode / funct3 / funct7 (and rs1 = 0 / 1 for SYSTEM).
 'use strict';
@@ -83,7 +86,7 @@ function actual(a) {
     return { konst: s };
 }
 
-const KEYWORDS = new Set(['and', 'or', 'not', 'xor', 'nand', 'nor', 'when', 'else', 'others', 'downto', 'to', 'x']);
+const KEYWORDS = new Set(['and', 'or', 'not', 'xor', 'nand', 'nor', 'when', 'else', 'others', 'downto', 'to', 'x', 'signed', 'unsigned']);   // type conversions are not signals
 function rhsIdents(rhs) {
     const noStr = rhs.replace(/[xX]?"[^"]*"/g, ' ').replace(/'[^']'/g, ' ');
     const ids = new Set();
@@ -136,6 +139,10 @@ function checkView(view, model, rtl, err) {
     for (const b of view.blocks) {
         byId[b.id] = b;
         if (b.inst) blocks[b.inst.toLowerCase()] = b;
+        if (b.inst && b.logic && b.logic.merge) {
+            const base = b.inst.slice(0, b.inst.lastIndexOf(':') + 1);
+            for (const n of b.logic.merge) blocks[(base + n).toLowerCase()] = b;
+        }
         for (const [lane, inst, width] of b.lanes || []) lanes[inst.toLowerCase()] = { b, lane, width };
     }
     const sharedKind = {};       // bar pin -> 'sig' | konst text, all lanes of a bar must agree
@@ -143,6 +150,8 @@ function checkView(view, model, rtl, err) {
     const rtlPins = new Set();   // pins the RTL connects to a signal
     const konstPins = new Set(), openPins = new Set();
     const seenInst = new Set();
+    const logicWant = new Map();  // logic block -> names its assignments use (pins it must have)
+    const internalOf = b => new Set(((b.logic && b.logic.merge) || []).map(n => n.toLowerCase()));
 
     const root = rtl[view.entity.toLowerCase()];
     // boundary ports of the view's entity
@@ -204,15 +213,38 @@ function checkView(view, model, rtl, err) {
             const blk = blocks[id.toLowerCase()];
             if (!blk) { err(`${V}: logic "${as.lhs} <= ${as.rhs.replace(/\s+/g, ' ')}" in ${pth || view.entity} is not drawn (expected a logic block with inst "${id}")`); continue; }
             seenInst.add(id.toLowerCase());
-            const want = new Set([as.lhs, ...rhsIdents(as.rhs)]);
-            const have = new Set(Object.keys(blk.pinDirs).map(s => s.toLowerCase()));
-            for (const w of want) if (!have.has(w)) err(`${V}: logic block ${blk.id} misses pin ${w}`);
-            for (const h of have) if (!want.has(h)) err(`${V}: logic block ${blk.id} has pin ${h}, not used by "${as.lhs} <= ..."`);
-            for (const w of want) { uf.union(pinKey(blk, w), `${pth}|${w}`); rtlPins.add(pinKey(blk, w)); }
+            const internal = internalOf(blk);
+            if (!logicWant.has(blk)) logicWant.set(blk, new Set());
+            for (const w of [as.lhs, ...rhsIdents(as.rhs)]) {
+                if (internal.has(w)) continue;
+                logicWant.get(blk).add(w);
+                uf.union(pinKey(blk, w), `${pth}|${w}`); rtlPins.add(pinKey(blk, w));
+            }
+        }
+        // names internal to a merged logic block must not be used anywhere else in this architecture
+        for (const b of view.blocks) {
+            const internal = internalOf(b);
+            if (!internal.size || b.inst.slice(0, b.inst.lastIndexOf(':')).toLowerCase() !== pth.toLowerCase()) continue;
+            const mine = new Set([...internal].map(n => `${pth}:${n}`.toLowerCase()).concat(b.inst.toLowerCase()));
+            for (const as of arch.assigns) if (!mine.has(`${pth}:${as.lhs}`.toLowerCase()))
+                for (const n of [as.lhs, ...rhsIdents(as.rhs)]) if (internal.has(n)) err(`${V}: ${n} is internal to logic block ${b.id} but "${as.lhs} <= ..." uses it`);
+            for (const inst of arch.instances) for (const a of Object.values(inst.assoc)) {
+                const act = actual(a);
+                if (act.sig && internal.has(act.sig)) err(`${V}: ${act.sig} is internal to logic block ${b.id} but ${inst.label} uses it`);
+            }
         }
     })('', root);
 
+    for (const [blk, want] of logicWant) {
+        const have = new Set(Object.keys(blk.pinDirs).map(s => s.toLowerCase()));
+        for (const w of want) if (!have.has(w)) err(`${V}: logic block ${blk.id} misses pin ${w}`);
+        for (const h of have) if (!want.has(h)) err(`${V}: logic block ${blk.id} has pin ${h}, not used by its assignment(s)`);
+    }
     for (const b of view.blocks) {
+        for (const n of internalOf(b)) {
+            const base = b.inst.slice(0, b.inst.lastIndexOf(':') + 1);
+            if (!seenInst.has((base + n).toLowerCase())) err(`${V}: logic block ${b.id} merges ${n}, no such assignment in the RTL`);
+        }
         if (b.inst && !seenInst.has(b.inst.toLowerCase())) err(`${V}: block ${b.id} (${b.inst}) does not exist in the RTL`);
         for (const [lane, inst] of b.lanes || []) if (!seenInst.has(inst.toLowerCase())) err(`${V}: bar ${b.id} lane ${lane} (${inst}) does not exist in the RTL`);
         if (b.entity && !b.port) {

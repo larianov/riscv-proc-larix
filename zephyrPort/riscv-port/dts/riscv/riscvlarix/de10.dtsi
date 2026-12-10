@@ -1,0 +1,58 @@
+#include <skeleton.dtsi>
+#include <mem.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+    cpus {
+        #address-cells = <1>;
+        #size-cells = <0>;
+        cpu@0 {
+            compatible = "riscv";
+            reg = <0>;
+            device_type = "cpu";
+            riscv,isa-base = "rv32i";
+            riscv,isa-extensions = "i", "zicsr", "zifencei";
+            clock-frequency = <50000000>;
+            /* Zephyr's system clock reads its frequency from this property. */
+            timebase-frequency = <50000000>;
+            irqcc: interrupt-controller {
+                compatible = "riscv,cpu-intc";
+                interrupt-controller;
+                #interrupt-cells = <1>;
+            };
+        };
+    };
+
+    soc {
+        compatible = "simple-bus";
+        #address-cells = <1>;
+        #size-cells = <1>;
+        ranges;
+
+        ram0: memory@80000000 {
+            compatible = "mmio-sram";
+            reg = <0x80000000 DT_SIZE_K(128)>;
+        };
+
+        mtimer: timer@200bff8 {
+            compatible = "riscv,machine-timer";
+            reg = <0x0200bff8 0x8 0x02004000 0x8>;
+            reg-names = "mtime", "mtimecmp";
+            interrupts-extended = <&irqcc 7>;
+        };
+
+        uart0: serial@10000000 {
+            compatible = "riscvlarix,uart";
+            reg = <0x10000000 0x100>;
+            status = "disabled";
+        };
+
+        gpio0: gpio@10001000 {
+            compatible = "riscvlarix,gpio";
+            reg = <0x10001000 0x100>;
+            gpio-controller;
+            #gpio-cells = <2>;
+            status = "disabled";
+        };
+    };
+};

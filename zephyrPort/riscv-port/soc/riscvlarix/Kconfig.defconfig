@@ -1,0 +1,6 @@
+if SOC_DE10_RV32I
+
+config NUM_IRQS
+        default 12
+
+endif # SOC_DE10_RV32I

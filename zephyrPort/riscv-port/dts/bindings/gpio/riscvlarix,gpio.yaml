@@ -1,0 +1,18 @@
+description: |
+  riscvlarix GPIO, 32 pins.
+  Registers: 0x00 IN, 0x04 OUT, 0x08 OE, 0x0C SET, 0x10 CLR, 0x14 TOGGLE.
+
+compatible: "riscvlarix,gpio"
+
+include: [gpio-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  "#gpio-cells":
+    const: 2
+
+gpio-cells:
+  - pin
+  - flags

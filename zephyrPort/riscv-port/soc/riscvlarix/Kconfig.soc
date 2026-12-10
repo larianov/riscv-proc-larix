@@ -1,0 +1,5 @@
+config SOC_DE10_RV32I
+        bool
+
+config SOC
+        default "de10_rv32i" if SOC_DE10_RV32I

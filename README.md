@@ -20,7 +20,6 @@ Top level (`cpu.vhd`): core, boot ROM, RAM, the CLINT (timer + software interrup
 | `rst` | in | synchronous reset: PC ← `0x0000_1000`, CSRs ← 0 |
 | `irq` | in | external interrupt, level-sensitive (see [CSRs and interrupts](#csrs-and-interrupts)) |
 | `Illegal` | out | 1 while the instruction in **D** is not supported (it flows through as a no-op, nothing traps); also 1 for a bubble in D |
-| `RezOUT` | out | ALU result of the instruction in **M** (= data address for loads/stores) |
 | `tx` | out | UART transmit line (idle high), see [UART](#uart-uartbusvhd) |
 | `rx` | in | UART receive line (asynchronous, synchronized inside the UART core) |
 | `pins` | inout | 32 GPIO pins (tri-state, high-Z after reset), see [GPIO](#gpio-gpiovhd) |
@@ -72,7 +71,8 @@ model). Preview images: `chromium --headless --screenshot --window-size=3000,180
 | `rtl/core/datapath/` | DataPath and its blocks (ALU, regfile, ImmGen, CSR, PC, muxes) |
 | `rtl/core/control/`  | controlblock, ControlUnit (instruction decoder) |
 | `tb_ci_cd/`  | Automatic tests, one per block, run by CI |
-| `tb_uni/`    | Testbenches for the university task (fibonacci program in `hex.hex`) |
+| `tb_zephyr/` | Zephyr smoke test on the whole CPU in GHDL (`smoke/` app, `cpu_zephyr_tb`), run by CI |
+| `tb_uni/beforeweek6/` | Old testbenches for the university task (fibonacci program in `hex.hex`), not run by CI |
 | `docs/`      | Interactive schematic `cpu.html` + preview images; `docs/single_cycle/`: archived single-cycle docs |
 | `ip/uart_vhdl/` | UART core, imported from its own project (MIT, own README): `rtl/` is used by `UartBus` |
 | `quartus/`   | Quartus project |
@@ -121,8 +121,9 @@ with their instruction (`RegWriteD → E → M → W`, ..., and `DefineRead` D �
 `DefineRead_M` so a UART read pops a byte only for a real load); `controlblock` keeps its own ID/EX copies of Branch, Jump,
 MRET, MemWrite and the instruction, and the EX/MEM copy of MemWrite.
 
-The register file is written on the **falling** edge: the instruction in W writes in the first half of the cycle and
-the instruction in D reads the new value in the second half, so W → D needs no forwarding.
+The register file is written on the **rising** edge, at the end of the W cycle. A read port whose index equals the
+write index while `write_en` = 1 (and the index is not `x0`) shows `write_In` directly (write-through bypass), so the
+instruction in D still reads the value W writes in the same cycle and W → D needs no forwarding.
 
 ### Hazards (`HazardController.vhd`)
 
@@ -156,7 +157,7 @@ has one cycle of latency. The pipeline hides it without extra stalls:
 - **Stores** write on the edge at the end of M, as before. Reading a word in the same edge it is written is
   unspecified (old or new value).
 
-`quartus/riscvproc.sdc` constrains `clk` to 40 ns (25 MHz).
+`quartus/riscvproc.sdc` constrains `clk` to 20 ns (50 MHz), the clock the UART generics in `cpu.vhd` assume.
 
 ## Block reference
 
@@ -195,8 +196,8 @@ cpu
 | Block | File | What it does |
 |-------|------|--------------|
 | `core` | `core.vhd` | Wires `DataPath`, `controlblock`, `WriteBlock`, `ReadBlock`. Talks to memory through `PC` (next fetch address) / `instr` (word at PCF) and `PC_OLD` (= PCF, for MMIO), and `rez`/`WD`/`WE` (data, M) / `OUT_OF_MEMORY_DATA` (load word, W). Interrupt inputs: `irq` (external), `mtip_ALARM` (timer) and `msip_IRQ_SOFT` (software), the last two from `Clint`. `DefineRead_M` = the instruction in M is a load (to MMIO). |
-| `DataPath` | `DataPath.vhd` | All 32-bit datapath blocks below, the pipeline registers (except the controlblock ones) and the hazard unit. Outputs the instruction in D (`instrD_DATAP`) to the decoder, store data `WD` = WriteDataM, data address `REZ` = ALUResultM, `funct3M`, `FlushE`/`FlushM`, `ValidE`, the fetch address `PC` / `PC_OLD`, `rezW` / `funct3W` for ReadBlock and `Fin_Irq` (an enabled interrupt is pending, from `CSRblock`) for controlblock. Carries the decoder's `DefineRead` D → E → M and outputs it as `DefineRead_M`. Passes `irq_ext`, `mtip_ALARM`, `msip_IRQ_SOFT` to `CSRblock`. |
-| `controlblock` | `controlblock.vhd` | `ControlUnit` (D) + its ID/EX register for Branch / Jump / MRET / MemWrite / instr and EX/MEM register for MemWrite + `PCsrc` selection (E) + trap: `TRAP = irq_From_Csr · ValidE + EcallE` (E), where `irq_From_Csr` = `Fin_Irq` of `CSRblock` (the enable masking is done there) and `EcallE` = the decoder's `Ecall` through its own ID/EX flop (cleared by `FlushE`). |
+| `DataPath` | `DataPath.vhd` | All 32-bit datapath blocks below, the pipeline registers (except the controlblock ones) and the hazard unit. Outputs the instruction in D (`instrD_DATAP`) to the decoder, store data `WD` = WriteDataM, data address `REZ` = ALUResultM, `funct3M`, `FlushE`/`FlushM`, `ValidE`, the fetch address `PC` / `PC_OLD`, `rezW` / `funct3W` for ReadBlock and `Fin_Irq` (an enabled interrupt is pending, from `CSRblock`) for controlblock. Carries the decoder's `DefineRead` D → E → M and outputs it as `DefineRead_M`. Computes the branch condition `br_taken` in E (comparator on the forwarded rs1 / rs2, see below) for controlblock. Passes `irq_ext`, `mtip_ALARM`, `msip_IRQ_SOFT` to `CSRblock`. |
+| `controlblock` | `controlblock.vhd` | `ControlUnit` (D) + its ID/EX register for Branch / Jump / MRET / MemWrite / instr (the instr copy is no longer read) and EX/MEM register for MemWrite + `PCsrc` selection (E, branch condition `br_taken` from `DataPath`) + trap: `TRAP = irq_From_Csr · ValidE + EcallE` (E), where `irq_From_Csr` = `Fin_Irq` of `CSRblock` (the enable masking is done there) and `EcallE` = the decoder's `Ecall` through its own ID/EX flop (cleared by `FlushE`). |
 | `ControlUnit` | `ControlUnit.vhd` | Combinational decoder of `opcode`, `funct3`, `funct7` (and `rs1` for `csrrs`/`csrrc`/`csrrsi`/`csrrci`, `rs1` + `rs2` for `ecall`) of the instruction in D, see [Control signals](#control-signals). Also `DefineRead` = 1 for the five loads and `Ecall` = 1 for `ecall`. |
 | `HazardController` | `HazardController.vhd` | Forwarding selects, stall and flush, see [Hazards](#hazards-hazardcontrollervhd). |
 | `flopenrc` | `flopenrc.vhd` | Pipeline register with enable and synchronous clear, generic `WIDTH`. |
@@ -213,12 +214,12 @@ cpu
 | `PCTarget` | `PCTarget.vhd` | base + ImmExt. |
 | `ZeroGen` | `ZeroGen.vhd` | Clears bit 0 of the target (needed by `jalr`, harmless for the rest). |
 | `Pc_mux` | `Pc_mux.vhd` | Next PC (`PCsrcE`): `00` PCPlus4F, `01` jump/branch target from E, `10` `mtvec` (trap), `11` `mepc` (`mret`). |
-| `riscvregfile` | `riscvregfile.vhd` | 32 × 32-bit registers, 2 asynchronous reads (D), 1 write on the **falling** clock edge (W), `x0` always 0. |
+| `riscvregfile` | `riscvregfile.vhd` | 32 × 32-bit registers, 2 asynchronous reads (D), 1 write on the **rising** clock edge (W) with write-through bypass to the read ports (same index, `write_en` = 1, not `x0`), `x0` always 0. |
 | `MuxHazardForwarding` | `MuxHazardForwarding.vhd` | Operand of E (`ForwardXE`): `00` RDxE from the register file, `01` ResultW, `10` ALUResultM. |
 | `ImmGen` | `ImmGen.vhd` | Immediate (`ImmSrc`): `000` I, `001` S, `010` B, `011` J, `100` U. |
 | `SrcAMux` | `SrcAMux.vhd` | ALU input A (`ASrc`): `00` RD1, `01` PC (`auipc`), `10` 0 (`lui`). |
 | `alu_mux` | `alu_mux.vhd` | ALU input B (`BSrc`): `0` RD2, `1` ImmExt. |
-| `alu` | `alu.vhd` | See ALU codes below; `Z` = result is 0. |
+| `alu` | `alu.vhd` | See ALU codes below; `Z` = result is 0 (left open in the core: branches use the comparator in `DataPath`). |
 | `CSRblock` | `CSRblock.vhd` | Machine CSRs, trap entry and `mret`, in E, see [CSRs and interrupts](#csrs-and-interrupts). Write data `w_DATA` = forwarded rs1, or the zero-extended uimm `instrE[19:15]` for the immediate forms (`instrE[14]` = 1), CSR number = `instrE[31:20]`, `mepc` ← PCE on a trap, outputs the old CSR value, `mtvec`, `mepc` and `Fin_Irq` = `mstatus.MIE · (MEIE·irq_ext + MTIE·mtip_ALARM + MSIE·msip_IRQ_SOFT)`. |
 | `result_mux` | `result_mux.vhd` | Register write data (`Result_Src`): `00` ALU result, `01` load data, `10` PC+4 (`jal`/`jalr`), `11` old CSR value. |
 
@@ -239,9 +240,9 @@ Shift amount is `B[4:0]`. Unknown codes give 0.
 | Block | File | What it does |
 |-------|------|--------------|
 | `bootrom` | `bootrom.vhd` | 64-word ROM loaded from `boot.hex`. Two synchronous (registered) read ports: instruction (by `PC`) and data (by address). |
-| `unifiedmem` | `unifiedmem.vhd` | 16 384-word (64 KiB) RAM, holds code and data; starts all zero, no file is loaded (generic `size` only). Synchronous (registered) instruction and data reads and byte-enable write, all on the rising edge. |
+| `unifiedmem` | `unifiedmem.vhd` | 32 768-word (128 KiB) RAM in `cpu.vhd` (generic `size`, entity default 16 384), holds code and data; starts all zero, no file is loaded (generic `size` only). Synchronous (registered) instruction and data reads and byte-enable write, all on the rising edge. |
 | `Clint` | `Clint.vhd` | Core-local interruptor: 64-bit `mtime` counter, `mtimecmp`, `msip`; drives `mtip_ALARM` and `msip_IRQ_SOFT` into the core, see [CLINT](#clint-clintvhd). |
-| `UartBus` | `UartBus.vhd` | Bus adapter around the UART core of `ip/uart_vhdl/rtl/` (generics in `cpu.vhd`: `freq` 40 MHz, 115 200 baud, 8 data bits, 1 stop bit, no parity, FIFOs of 16). Drives `tx`, reads `rx`, see [UART](#uart-uartbusvhd). |
+| `UartBus` | `UartBus.vhd` | Bus adapter around the UART core of `ip/uart_vhdl/rtl/` (generics in `cpu.vhd`: `freq` 50 MHz, 115 200 baud, 8 data bits, 1 stop bit, no parity, FIFOs of 16). Drives `tx`, reads `rx`, see [UART](#uart-uartbusvhd). |
 | `gpio` | `gpio.vhd` | 32 tri-state pins with input, output and output-enable registers plus set / clear / toggle, see [GPIO](#gpio-gpiovhd). Drives / reads `pins`. |
 | `MMIO` | `MMIO.vhd` | Address decoder: `intersel` from `PC_OLD` (which memory feeds the instruction), `RDsel` (which source feeds load data), the per-region write enables and the UART read strobe `RE_UART`, see the memory map. |
 | `interselmux` | `interselmux.vhd` | Instruction source: `00` boot ROM, `01` RAM, else `0x0000_0000`. |
@@ -282,11 +283,13 @@ and tells MMIO that the access to the UART is a load.
 every other SYSTEM funct3 = 0 encoding except `ecall` and `mret` (e.g. `ebreak`, `sret`) raises `Illegal`, and so do
 SYSTEM funct3 = `100` and `fence` with funct3 other than `000` / `001`.
 
-Branch taken when `Zero ⊕ funct3[0] ⊕ funct3[2]` = 1 (`beq` on equal, `bne` on not equal, `blt`/`bltu` when
-`slt` = 1, `bge`/`bgeu` when `slt` = 0).
+Branch condition (`DataPath`, in E, on the forwarded operands, not the ALU): three comparators `br_eq` (rs1 = rs2),
+`br_lt` (signed rs1 < rs2), `br_ltu` (unsigned); funct3 picks one (`instrE[14]` = 0 → `br_eq`, else `instrE[13]` = 0 →
+`br_lt`, else `br_ltu`) and `br_taken` = that ⊕ funct3[0] (`bne`, `bge`, `bgeu` are the negated forms). The ALU's `Z`
+output is not used. In `docs/cpu.html` the five assignments are drawn as one block, `CMP`, beside the ALU.
 
-`PCsrc` priority (`controlblock`, from the ID/EX copies and ZeroE): `10` if `TRAP`, else `11` if `MRETE`, else `01` if
-taken branch or jump, else `00`.
+`PCsrc` priority (`controlblock`, from the ID/EX copies and `br_taken`): `10` if `TRAP`, else `11` if `MRETE`, else `01` if
+`BranchE · br_taken` or `JumpE`, else `00`.
 
 ## Boot and memory map
 
@@ -297,7 +300,7 @@ On reset the PC is `0x0000_1000`, the start of the boot ROM (`bootrom.vhd`, load
 0x1004: 00028067   jalr x0, 0(x5)      -> jump to RAM at 0x8000_0000
 ```
 
-The program itself lives in the unified RAM (`unifiedmem.vhd`, 64 KiB), which holds both instructions and data.
+The program itself lives in the unified RAM (`unifiedmem.vhd`, 128 KiB), which holds both instructions and data.
 The RAM is no longer initialised from a file: it starts all zero, so a program has to be written into it some other
 way: there is no hardware loader yet; in simulation the CPU-level testbenches write `hex.hex` into it during reset
 through the cpu's own store path (core store port forced → MMIO → `unifiedmem`). `cpu.vhd` opens only `boot.hex`, from the directory
@@ -314,7 +317,7 @@ the simulation runs in.
 | GPIO | `0x1000_1000`–`0x1000_10FF` | `101` | `We_5` (1 bit: any byte enable set) |
 | RAM | `0x8000_0000`– | `000` | `WE3M_1` (byte lanes) |
 
-Anything else reads through `RDsel = 101` with no write enable. The CLINT (`Clint_RD` → `ReadDatamux`,
+Anything else gives `RDsel = 111` (ReadDatamux returns 0) with no write enable. The CLINT (`Clint_RD` → `ReadDatamux`,
 `We3_4` → `Clint`), the UART (`MEMUART` → `ReadDatamux`, `WE_2` / `RE_UART` → `UartBus`) and the GPIO (`MEMGPIO` →
 `ReadDatamux`, `We_5` → `WE_GPIO` → `gpio`) are connected. The PLIC is not connected (read data 0, `We_3` open).
 
@@ -451,6 +454,31 @@ Every source must be cleared before `mret`, or the handler is entered again: the
 `mtimecmp`, the software interrupt by writing 0 to `msip`. The external `irq` has no acknowledge from software yet,
 so its source must drop it.
 
+## Zephyr
+
+The CPU runs Zephyr (v4.5.0-6191-gc22f7f2ba5f1, tickless): board `de10`, SoC, UART and GPIO drivers in
+[`zephyrPort/riscv-port/`](zephyrPort/riscv-port/), loaded into RAM over the UART by the boot ROM loader
+([`bootC/`](bootC/)). Measured on the board at 50 MHz; a cycle is a CPU clock (the CLINT `mtime` counts every
+clock). All tables, the setup and how to reproduce: [`docs/zephyr/benchmarks.md`](docs/zephyr/benchmarks.md).
+
+| What | Result |
+|---|---|
+| Context switch (`k_yield`, thread to thread) | 127 cycles (2.5 µs) |
+| Raw `z_swap` | 74 cycles |
+| Return from ISR to the interrupted thread / to another thread | 51 / 86 cycles |
+| Timer interrupt, whole round trip | 1201 cycles |
+| Semaphore give / take, no waiter | 34 / 34 cycles |
+| Semaphore give that wakes a thread (with switch) | 197 cycles |
+| Thread create / start | 279 / 244 cycles |
+| `k_heap` alloc / free | 556 / 531 cycles |
+| Thread-Metric preemptive scheduling, per 30 s | ≈ 7.17 M |
+| Kernel image with threads, timers, sems, mutexes, heap, work queue, libc | 35 780 B of the 128 KiB RAM |
+
+Kernel test suites ([`benches/`](benches/)): `kernel_common` passes all 12 suites (74 tests); `kernel_context`
+passes except `test_cpu_idle` and `test_cpu_idle_atomic`, see [Known gaps](#known-gaps).
+`app_kernel` and `kernel_latency` do not fit into the RAM, and the SMP, userspace and ARM-only benchmarks cannot
+run on this CPU.
+
 ## Run the tests
 
 ```sh
@@ -500,11 +528,20 @@ bash ip/uart_vhdl/sim/run_ghdl.sh   # UART core regression: FIFO and 8N1 / 8E1 /
 sh tb_ci_cd/synth_check.sh          # ghdl --synth of cpu: fails on errors, latches, multiple drivers
 ```
 
-Fibonacci program on the whole CPU (the university task), expects fib(20) = 6765 in a0:
+Zephyr on the whole CPU (CI job `zephyr-sim`): `build.sh` builds `tb_zephyr/smoke` for the board `de10` into
+`smoke.hex` (needs the west workspace in `zephyrPort/`, runs in its `shell.nix`), `run.sh` loads it into the RAM,
+boots it and checks the UART output for the banner, the result line and `SMOKE PASS` (~1.5 M cycles, ~1 min):
 
 ```sh
-cd tb_uni
-for f in $(grep -v '^#' ../tb_ci_cd/rtl.list); do ghdl -a --std=08 ../rtl/$f.vhd; done
+tb_zephyr/build.sh
+sh tb_zephyr/run.sh
+```
+
+Fibonacci program on the whole CPU (the old university task, not in CI), expects fib(20) = 6765 in a0:
+
+```sh
+cd tb_uni/beforeweek6
+for f in $(grep -v '^#' ../../tb_ci_cd/rtl.list); do ghdl -a --std=08 ../../rtl/$f.vhd; done
 ghdl -a --std=08 cpu_fib_tb.vhd && ghdl --elab-run --std=08 cpu_fib_tb --assert-level=error
 ```
 
@@ -517,26 +554,26 @@ ghdl -a --std=08 cpu_fib_tb.vhd && ghdl --elab-run --std=08 cpu_fib_tb --assert-
 | `small_blocks_tb` | `pc` (sync reset to `0x1000` with all-ones on `PCNext`, reset mid-run, `en` = 0 holds, reset wins over stall), `PCPlus4`, `PCTarget`, `ZeroGen`, `MuxJalr`, `Pc_mux`, `alu_mux`, `SrcAMux`, `result_mux`, `MuxHazardForwarding`: every select with distinct random inputs; `flopenrc` (32 and 1 bit): reset, load, flush, stall, `clr` ignored while stalled; `RdselReg`: asynchronous reset (clears without a clock edge, no load while held), one-cycle delay, holds between edges, reset mid-run |
 | `readblock_tb` | every funct3 × offset × directed + random words: lb/lh/lw/lbu/lhu, sign/zero extension, misaligned → 0 |
 | `writeblock_tb` | every MemWrite × funct3 × offset × directed + random data: byte enables, lane data, misaligned → no write |
-| `riscvregfile_tb` | all registers, x0 hard-wired, write enable, write on the **falling** edge: old value before it, new value readable in the same cycle (no W→D forwarding needed), both ports, 5000 random writes/reads vs. a shadow model |
+| `riscvregfile_tb` | all registers, x0 hard-wired, write enable, write on the **rising** edge (`write_In` changed after the falling edge must be the stored value), write-through bypass in the same cycle (follows `write_In`, never for `x0`, never with `write_en` = 0, not on the port reading another register), both ports, 5000 random writes/reads vs. a shadow model |
 | `bootrom_tb` | `boot.hex` loaded by the test itself + the two boot instructions from this README, both ports addressed differently, synchronous reads (outputs hold until the edge), wraparound, byte offsets, random addresses |
 | `unifiedmem_tb` | file contents on both ports, synchronous reads (outputs hold until the edge), every byte-enable combination, data write visible on the instruction port from the next edge, read-during-write accepts old or new word, random writes/reads vs. a shadow model |
 | `mmio_tb` | every region at base−1 / base / end / end+1 × all 16 `MemWrite` values (RAM, UART and CLINT get the byte lanes), random addresses near region edges, instruction source, every select code of `interselmux` and `ReadDatamux` |
 | `controlunit_tb` | **all** 131 072 opcode/funct3/funct7 combinations (SYSTEM also `rs1` = 0/1/31 × `rs2` = 0/1/2/5/31, others random `rs1` / `rs2`) vs. the control table above: every field of legal instructions incl. `ecall` (`Ecall` only), `wfi` / `fence` / `fence.i` no-ops and `csrrwi` / `csrrsi` / `csrrci`; illegal ones (`ebreak`, `sret`, other fence funct3, SYSTEM funct3 100, …) must not write, branch, jump or trap |
 | `hazardcontroller_tb` | forwarding from M (ALU results only) and W, M over W, never x0; load/CSR-use stall (StallF = StallD, bubble in E); flush D/E on a taken branch/jump and on `mret`; trap flushes D/E/M without stalling; 50k random vectors |
-| `controlblock_tb` | pipelined control, cycle by cycle: decode of `instrD` vs. the control table (every opcode × funct3, 20k random), branch/jump/`mret` moved D→E and decided in E with Zero, `PCsrc` priority, `TRAP` = irq_From_Csr·ValidE + EcallE (ecall traps in E even on ValidE = 0 or with an irq, a flushed ecall does not trap), `Mem_Write` D→E→M with `FlushE`/`FlushM`, reset mid-run |
+| `controlblock_tb` | pipelined control, cycle by cycle: decode of `instrD` vs. the control table (every opcode × funct3, 20k random), branch/jump/`mret` moved D→E and decided in E with `br_taken` (a branch jumps iff `br_taken` = 1, `br_taken` without a branch does nothing), `PCsrc` priority, `TRAP` = irq_From_Csr·ValidE + EcallE (ecall traps in E even on ValidE = 0 or with an irq, a flushed ecall does not trap), `Mem_Write` D→E→M with `FlushE`/`FlushM`, reset mid-run |
 | `csrblock_tb` | reset with all inputs active, write/set/clear on every CSR and unknown ones, `mip` (all 8 combinations of the three inputs) read only, trap/`mret` state, trap wins over `mret` and CSR writes; every `mstatus.MIE` × `mie` (MEIE/MTIE/MSIE) × pending combination: `Fin_Irq` and the `mcause` priority (external > software > timer), a trap with `Fin_Irq` = 0 (ecall) → `mcause` `0x0000_000B`; 20k random cycles vs. a CSR model, reset mid-run |
 | `clint_tb` | reset values (`mtimecmp` all ones, no `mtip`), every register read/write, `mtime` ticking with carry into the high word, writing one half of `mtime`, registered reads, `mtip` = `mtime ≥ mtimecmp` at the boundary, `msip`; random cycles with `mtimecmp` near `mtime` so `mtip` toggles often, reset mid-run |
-| `core_tb` | synchronous instruction / data memory models (fetch address one word ahead of `PC_OLD`, reset vector presented during reset); ~1800-instruction random program per seed vs. an RV32I instruction model (no timing): all R/I ops, all loads/stores incl. misaligned, all six branches (taken and not), jal/jalr, lui/auipc, `csrrw`/`csrrs`/`csrrc` and `csrrwi`/`csrrsi`/`csrrci` (zimm), `fence` / `fence.i` / `wfi` as no-ops, `ecall` (precise trap, `mepc` = its PC, `mcause` `0x0000_000B`, `mret`; never on the wrong path), illegal instructions as no-ops; hazards counted and required: dependences at distance 1/2/3, load-use, CSR-use, store data / branch operands / `jalr` base from the previous instruction. Checked as two ordered streams: every register write (register file write port) and every store (`rez`/`WE`/`WD`); final register dump through stores; no extra / lost / wrong-path events, no deadlock, CPI < 3. The data memory keeps stores (256 words, address mod 1 KiB) and the model keeps its own copy: store → load pairs through the same base at distance 1 / 2 with byte offsets 0..3 (lane merging), loads of stored words required; counted loops with a backward `bne` / `blt` / `bltu` (x30 as counter), backward branches taken and not taken required |
+| `core_tb` | synchronous instruction / data memory models (fetch address one word ahead of `PC_OLD`, reset vector presented during reset); ~1800-instruction random program per seed vs. an RV32I instruction model (no timing): all R/I ops, all loads/stores incl. misaligned, all six branches (taken and not; for every funct3 equal operands, operands differing in one bit and in the sign bit only, signed ≠ unsigned order, from a directed block after the prologue), jal/jalr, lui/auipc, `csrrw`/`csrrs`/`csrrc` and `csrrwi`/`csrrsi`/`csrrci` (zimm), `fence` / `fence.i` / `wfi` as no-ops, `ecall` (precise trap, `mepc` = its PC, `mcause` `0x0000_000B`, `mret`; never on the wrong path), illegal instructions as no-ops; hazards counted and required: dependences at distance 1/2/3, load-use, CSR-use, store data / branch operands / `jalr` base from the previous instruction. Checked as two ordered streams: every register write (register file write port) and every store (`rez`/`WE`/`WD`); final register dump through stores; no extra / lost / wrong-path events, no deadlock, CPI < 3. The data memory keeps stores (256 words, address mod 1 KiB) and the model keeps its own copy: store → load pairs through the same base at distance 1 / 2 with byte offsets 0..3 (lane merging), loads of stored words required; counted loops with a backward `bne` / `blt` / `bltu` (x30 as counter), backward branches taken and not taken required |
 | `core_irq_tb` | run once per source (`G_SRC`: external, timer, software), the program enables only that one and the two other inputs get random noise that must never trap; small program with handler, random `irq` with bursts: precise traps (the model takes the trap exactly at the `mepc` the handler stored, so every store before/after it must match), trap only with `MIE` and the source's `mie` bit, `mcause` per source / `mstatus`, no re-entry while `MIE` = 0, `mret`, immediate re-entry if `irq` is still high, traps at every loop instruction incl. `jal`; a held `irq` must trap within 12 cycles; handler entry only after `irq` = 1 |
 | `cpu_boot_tb` | whole `cpu`, reset in the halt loop and in the middle of the program: boot `0x1000` → `0x8000_0000`, `hex.hex`: ROM read via `lw`, RAM sw/sb/sh merge, misaligned `lh` → 0, store to ROM is dropped and does not hit the aliased RAM word, `auipc` in RAM, halt; checked as the ordered stream of register writes |
-| `cpu_periph_tb` | whole `cpu` running `cpu_periph/prog.s` at 40 MHz, i.e. how `cpu.vhd` wires the peripherals: GPIO (OE / OUT drive the pins, `IN` reads input pins and outputs back, OUT / OE read back, SET / CLR / TOGGLE, OE = 0 releases the pins, never `X` on a pin); UART TX (`sb` / `sw` at offset 0 → 8N1 frames at 115 200 baud checked by a UART line model, a store at another offset sends nothing); UART RX (status polling, `lbu` pops in order, echo, load at another offset does not pop, empty pop returns the last byte and sets `rx_fifo_err`); CLINT (`mtime` counts, `mtimecmp` reset value, timer trap `mcause` `8000_0007`, software trap `8000_0003`); `irq` pin trap `8000_000B` and `mip.MEIP`; random `irq` noise while `MIE` = 0 or `MEIE` = 0 must never trap. Checked as the ordered stream of stores to the unmapped mailbox `0x7FFF_FFFC` plus the decoded `tx` frames and the pins |
-| `uartbus_tb` | `UartBus` alone (fast config and the `cpu.vhd` config 40 MHz / 115 200): status after reset and every status bit (31:6 = 0), push only at offset 0 (also the alias `0x10`, `0xF0`), `WD[31:8]` ignored, stores at offsets 1..15 ignored, a load never pushes; `tx_busy`; 24 back-to-back pushes: the first 16..18 bytes are sent in order, `tx_fifo_full` / `tx_fifo_err`; RX in order, read data registered, pop only with `RE` = 1 at offset 0, other offsets return the last byte, empty pop → previous byte + `rx_fifo_err`; RX overflow keeps the newest 16..17; `rx_uart_err` after a broken stop bit, cleared by a good frame; random traffic both ways; reset while a frame is sent (no frame after it). Frames on `tx` decoded by the UART line model |
+| `cpu_periph_tb` | whole `cpu` running `cpu_periph/prog.s` at 50 MHz, i.e. how `cpu.vhd` wires the peripherals: GPIO (OE / OUT drive the pins, `IN` reads input pins and outputs back, OUT / OE read back, SET / CLR / TOGGLE, OE = 0 releases the pins, never `X` on a pin); UART TX (`sb` / `sw` at offset 0 → 8N1 frames at 115 200 baud checked by a UART line model, a store at another offset sends nothing); UART RX (status polling, `lbu` pops in order, echo, load at another offset does not pop, empty pop returns the last byte and sets `rx_fifo_err`); CLINT (`mtime` counts, `mtimecmp` reset value, timer trap `mcause` `8000_0007`, software trap `8000_0003`); `irq` pin trap `8000_000B` and `mip.MEIP`; random `irq` noise while `MIE` = 0 or `MEIE` = 0 must never trap. Checked as the ordered stream of stores to the unmapped mailbox `0x7FFF_FFFC` plus the decoded `tx` frames and the pins |
+| `uartbus_tb` | `UartBus` alone (fast config and the `cpu.vhd` config 50 MHz / 115 200): status after reset and every status bit (31:6 = 0), push only at offset 0 (also the alias `0x10`, `0xF0`), `WD[31:8]` ignored, stores at offsets 1..15 ignored, a load never pushes; `tx_busy`; 24 back-to-back pushes: the first 16..18 bytes are sent in order, `tx_fifo_full` / `tx_fifo_err`; RX in order, read data registered, pop only with `RE` = 1 at offset 0, other offsets return the last byte, empty pop → previous byte + `rx_fifo_err`; RX overflow keeps the newest 16..17; `rx_uart_err` after a broken stop bit, cleared by a good frame; random traffic both ways; reset while a frame is sent (no frame after it). Frames on `tx` decoded by the UART line model |
 | `gpio_tb` | `gpio` alone: reset (OUT = OE = 0, all pins released), every register (IN / OUT / OE / SET / CLR / TOGGLE / unused), registered reads, every pin after every edge (driven with OUT when OE = 1, else `Z`: the test drives `Z` / 0 / 1 on inputs so a pin driven by mistake shows up), IN through the synchronizer (at most 3 cycles late, exact when the pin was stable), outputs read back through IN; 20k random cycles, reset mid-run |
 | `check_docs.sh` | `docs/cpu.html` matches the RTL: ports, netlist, decoder (see [Interactive schematic](#interactive-schematic-docscpuhtml)) |
 
 Everything is checked through ports where possible. The pipelined core has no retire port, so `core_tb` and
 `cpu_boot_tb` read the register file write port, and `cpu_boot_tb` the PC, with VHDL-2008 external names (read only);
-`cpu_fib_tb` (in `tb_uni`) uses external names too. The core tests check architectural results, not cycles: a
+`cpu_fib_tb` (in `tb_uni/beforeweek6`) and `cpu_zephyr_tb` (in `tb_zephyr`) use external names too. The core tests check architectural results, not cycles: a
 pipeline must give the same results as executing one instruction at a time. `Illegal` is a decode-stage flag that is
 also 1 for pipeline bubbles, so it is only checked in `controlunit_tb` / `controlblock_tb`.
 
@@ -558,7 +595,10 @@ Things that are not in step with the RTL yet:
 
 - `unifiedmem` has no init file and there is no hardware loader, so on the FPGA the RAM starts all zero and the boot
   ROM jumps into an empty RAM. Only the testbenches put a program there.
-- `quartus/riscvproc.qsf` has no pin assignments for `tx` / `rx` / `pins`, and no longer names `riscvproc.sdc`
-  (`SDC_FILE`); the Timing Analyzer still picks up `<revision>.sdc` by default.
-- `cpu.vhd` sets the UART's `freq` generic to 40 MHz, but `quartus/riscvproc.sdc` constrains `clk` to 25 MHz (40 ns).
-  At 25 MHz the baud rate would be 37.5 % too low (about 72 000 instead of 115 200).
+- `quartus/riscvproc.qsf` no longer names `riscvproc.sdc` (`SDC_FILE`); the Timing Analyzer still picks up
+  `<revision>.sdc` by default.
+- `wfi` is a no-op, so the CPU never waits for an interrupt: Zephyr's idle thread spins, and the `kernel_context`
+  tests `test_cpu_idle` / `test_cpu_idle_atomic` fail: `k_cpu_idle()` returns before the timer interrupt
+  ("The CPU was waken spuriously too many times").
+- `controlblock` still registers `instrE` (its ID/EX instr lane) but nothing reads it since the branch condition moved
+  to `DataPath`; synthesis removes it.

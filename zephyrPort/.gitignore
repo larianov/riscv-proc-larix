@@ -1,0 +1,10 @@
+# direnv cache
+.direnv/
+# west workspace: Zephyr sources and modules, fetched by `west update`
+.west/
+/zephyr/
+/modules/
+# build output
+build/
+.cache
+.zed

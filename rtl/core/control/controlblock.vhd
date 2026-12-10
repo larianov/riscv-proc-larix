@@ -7,7 +7,6 @@ entity controlblock is
         clk          : in  std_logic;
         rst          : in  std_logic;
         instrD       : in  std_logic_vector(31 downto 0);
-        zero         : in  STD_LOGIC;
         Illegal      : out std_logic;
         RegWrite     : out std_logic;
         ASrc         : out std_logic_vector(1 downto 0);
@@ -26,7 +25,8 @@ entity controlblock is
         FlushE       : in  std_logic;
         ValidE       : in  STD_LOGIC;
         FlushM       : in  std_logic;
-        DefineRead   : out STD_LOGIC
+        DefineRead   : out STD_LOGIC;
+        br_taken     : in  std_logic
     );
 end entity controlblock;
 
@@ -167,7 +167,7 @@ begin
         );
     PCsrc <= "10" when TRAP_INS = '1' else
              "11" when MRETE = '1' else
-             "01" when (branche = '1' and (zero xor instre(12) xor instrE(14)) = '1') or (JumpE = '1') else
+             "01" when (branche = '1' and br_taken = '1') or (JumpE = '1') else
              "00";
     MRET  <= MRETE;
 end architecture RTL;

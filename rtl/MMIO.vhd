@@ -71,6 +71,8 @@ begin
                 We_5 <= '0';
             end if;
             RDsel <= "101";
+        else
+            RDsel <= "111";
         end if;
     end process;
 end architecture RTL;

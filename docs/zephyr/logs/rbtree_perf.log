@@ -1,0 +1,21 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+Running TESTSUITE rbtree_perf
+===================================================================
+START - test_rbtree_container
+ PASS - test_rbtree_container in 0.001 seconds
+===================================================================
+START - test_rbtree_perf
+ PASS - test_rbtree_perf in 0.007 seconds
+===================================================================
+TESTSUITE rbtree_perf succeeded
+
+------ TESTSUITE SUMMARY START ------
+
+SUITE PASS - 100.00% [rbtree_perf]: pass = 2, fail = 0, skip = 0, total = 2 duration = 0.008 seconds
+ - PASS - [rbtree_perf.test_rbtree_container] duration = 0.001 seconds
+ - PASS - [rbtree_perf.test_rbtree_perf] duration = 0.007 seconds
+
+------ TESTSUITE SUMMARY END ------
+
+===================================================================
+PROJECT EXECUTION SUCCESSFUL

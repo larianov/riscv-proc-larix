@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config UART_RISCVLARIX
+	bool "riscvlarix UART driver"
+	default y
+	depends on DT_HAS_RISCVLARIX_UART_ENABLED
+	select SERIAL_HAS_DRIVER
+	help
+	  Polled UART driver for the riscvlarix SoC.
+
+config GPIO_RISCVLARIX
+	bool "riscvlarix GPIO driver"
+	default y
+	depends on DT_HAS_RISCVLARIX_GPIO_ENABLED
+	depends on GPIO
+	help
+	  GPIO driver for the riscvlarix SoC.

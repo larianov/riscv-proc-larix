@@ -1,0 +1,29 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+Time Measurements for multiq sched queues
+Timing results: Clock frequency: 50 MHz
+------------------------------------
+Add threads of decreasing priority
+    Minimum :      87 cycles (   1740 nsec)
+    Maximum :      87 cycles (   1740 nsec)
+    Average :      87 cycles (   1740 nsec)
+    Std Deviation:       0 cycles (      0 nsec)
+------------------------------------
+Remove threads of decreasing priority
+    Minimum :     101 cycles (   2020 nsec)
+    Maximum :     140 cycles (   2800 nsec)
+    Average :     106 cycles (   2120 nsec)
+    Std Deviation:      13 cycles (    260 nsec)
+------------------------------------
+Add threads of increasing priority
+    Minimum :      87 cycles (   1740 nsec)
+    Maximum :      87 cycles (   1740 nsec)
+    Average :      87 cycles (   1740 nsec)
+    Std Deviation:       0 cycles (      0 nsec)
+------------------------------------
+Remove threads of increasing priority
+    Minimum :     101 cycles (   2020 nsec)
+    Maximum :     140 cycles (   2800 nsec)
+    Average :     106 cycles (   2120 nsec)
+    Std Deviation:      13 cycles (    260 nsec)
+===================================================================
+PROJECT EXECUTION SUCCESSFUL

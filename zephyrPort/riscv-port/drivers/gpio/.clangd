@@ -1,0 +1,11 @@
+CompileFlags:
+  CompilationDatabase: /home/luk/Projects/fpga_quartus/riscv/zephyrPort/build
+  Add:
+    - -Wno-unknown-warning-option
+    - -Wno-unknown-argument
+  Remove:
+    - -fno-printf-return-value
+    - -fno-reorder-functions
+    - -fno-defer-pop
+    - -fno-freestanding
+    - -mno-relax

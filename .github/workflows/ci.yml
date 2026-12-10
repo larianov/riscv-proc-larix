@@ -25,12 +25,63 @@ jobs:
       - name: Synthesis check (no latches / multiple drivers)
         run: sh tb_ci_cd/synth_check.sh
 
-      - name: Fibonacci program on full CPU (tb_uni, the testbench loads hex.hex into the RAM)
-        working-directory: tb_uni
+  # Zephyr smoke test on the whole cpu: build the image with the port (zephyrPort/riscv-port), then
+  # boot it in GHDL (tb_zephyr). Two jobs: the build needs Nix + the Zephyr SDK, the simulation the
+  # same GHDL container as above.
+  zephyr-build:
+    runs-on: ubuntu-latest
+    env:
+      # the Zephyr commit the port is developed and measured on (zephyrPort/zephyr locally)
+      ZEPHYR_REV: c22f7f2ba5f104ef4a8eb9538978f7460f44a2d7
+    steps:
+      - uses: actions/checkout@v4
+
+      # zephyrPort/shell.nix pins nixpkgs and zephyr-nix itself, so CI builds with the same SDK
+      - uses: cachix/install-nix-action@v31
+
+      - name: Cache the west workspace (zephyr + picolibc at ZEPHYR_REV)
+        id: west-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            zephyrPort/.west
+            zephyrPort/zephyr
+            zephyrPort/modules
+          key: west-${{ env.ZEPHYR_REV }}
+
+      - name: West workspace (shallow, same module filter as locally)
+        if: steps.west-cache.outputs.cache-hit != 'true'
+        working-directory: zephyrPort
         run: |
           set -e
-          for f in $(grep -v '^#' ../tb_ci_cd/rtl.list); do
-            ghdl -a --std=08 ../rtl/$f.vhd
-          done
-          ghdl -a --std=08 cpu_fib_tb.vhd
-          ghdl --elab-run --std=08 cpu_fib_tb --assert-level=error
+          git init -q zephyr
+          git -C zephyr fetch -q --depth 1 https://github.com/zephyrproject-rtos/zephyr "$ZEPHYR_REV"
+          git -C zephyr checkout -q FETCH_HEAD
+          nix-shell shell.nix --run '
+            set -e
+            west init -l zephyr
+            west config manifest.project-filter -- "-.*,+picolibc"
+            west update --narrow -o=--depth=1'
+
+      - name: Build the smoke image (tb_zephyr/smoke -> smoke.hex)
+        run: tb_zephyr/build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-smoke
+          path: tb_zephyr/smoke.hex
+
+  zephyr-sim:
+    needs: zephyr-build
+    runs-on: ubuntu-latest
+    container: ghdl/ghdl:6.1.0-mcode-ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: zephyr-smoke
+          path: tb_zephyr
+
+      - name: Zephyr boots and passes the smoke test on the whole cpu (~1.5 M cycles)
+        run: sh tb_zephyr/run.sh

@@ -1,0 +1,10 @@
+identifier: de10
+name: DE10 RV32I
+type: mcu
+arch: riscv
+toolchain:
+  - zephyr
+  - cross-compile
+ram: 32
+supported:
+  - gpio

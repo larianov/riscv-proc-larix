@@ -42,7 +42,17 @@ architecture RTL of bootrom is
         return loc_arr;
     end function ParseFile;
 
+
+    -- synthesis translate_off
     signal uni_mem : mem_arr := ParseFile(file_S);
+    -- synthesis translate_on
+
+    -- synthesis read_comments_as_HDL on
+    -- signal uni_mem : mem_arr;
+    -- synthesis read_comments_as_HDL off
+
+    attribute ram_init_file : string;
+    attribute ram_init_file of uni_mem : signal is "boot_rom.mif";
 begin
 
     clocking : process(clk) is

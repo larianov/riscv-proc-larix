@@ -1,0 +1,41 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+Time Measurements for timeout system
+Timing results: Clock frequency: 50 MHz
+------------------------------------
+Add timeouts with increasing waits
+    Minimum :     197 cycles (   3940 nsec)
+    Maximum :    2353 cycles (  47060 nsec)
+    Average :    1268 cycles (  25360 nsec)
+    Std Deviation:     628 cycles (  12560 nsec)
+------------------------------------
+Abort timeouts in order of expiration
+    Minimum :     206 cycles (   4120 nsec)
+    Maximum :     609 cycles (  12180 nsec)
+    Average :     605 cycles (  12100 nsec)
+    Std Deviation:      40 cycles (    800 nsec)
+------------------------------------
+Add timeouts with decreasing waits
+    Minimum :     645 cycles (  12900 nsec)
+    Maximum :     663 cycles (  13260 nsec)
+    Average :     662 cycles (  13240 nsec)
+    Std Deviation:       1 cycles (     20 nsec)
+------------------------------------
+Abort timeouts in reverse expiration order
+    Minimum :      68 cycles (   1360 nsec)
+    Maximum :     226 cycles (   4520 nsec)
+    Average :      69 cycles (   1380 nsec)
+    Std Deviation:      15 cycles (    300 nsec)
+------------------------------------
+Add timeouts converging to middle
+    Minimum :     217 cycles (   4340 nsec)
+    Maximum :    1317 cycles (  26340 nsec)
+    Average :     771 cycles (  15420 nsec)
+    Std Deviation:     313 cycles (   6260 nsec)
+------------------------------------
+Abort timeouts diverging from middle
+    Minimum :      68 cycles (   1360 nsec)
+    Maximum :     226 cycles (   4520 nsec)
+    Average :      79 cycles (   1580 nsec)
+    Std Deviation:      14 cycles (    280 nsec)
+===================================================================
+PROJECT EXECUTION SUCCESSFUL

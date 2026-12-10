@@ -11,6 +11,10 @@
 --      csrrw csrrs csrrc (csrrs/csrrc with rs1 = x0 only read), csrrwi csrrsi csrrci (write
 --      value = zimm, the 5-bit rs1 field zero-extended; csrrsi/csrrci with zimm = 0 only read),
 --      fence / fence.i / wfi as no-ops
+--      branch comparison corners are exercised per funct3: equal operands (bge/bgeu taken,
+--      blt/bltu not), operands that differ in exactly one bit and operands whose signed and
+--      unsigned order differ (blt vs bltu); a directed block after the prologue hits all of them
+--      for every funct3, random branches with t = s xor (1 << k) add them anywhere in the body
 --   F12 ecall (privileged spec): traps in program order, the instruction before it completes,
 --      the ones after it do not; mepc <- PC of the ecall, mcause <- 0x0000_000B, MPIE <- MIE,
 --      MIE <- 0, PC <- mtvec; mret: PC <- mepc, MIE <- MPIE, MPIE <- 1. An ecall skipped by a
@@ -213,6 +217,7 @@ begin
         variable n   : natural := 0;
         variable f3, kind : natural;
         variable st_base, n_body : natural;
+        variable t_reg, bit_k : natural;
         variable imm_i : integer;
         type csr_array is array (natural range <>) of std_logic_vector(11 downto 0);
         -- mtvec (0x305) is not written at random (the ecall handler must stay reachable)
@@ -271,6 +276,37 @@ begin
         emit(enc_i("0010011", HANDLER - 4096 * ((HANDLER + 2048) / 4096), 29, 0, 29));
         emit(enc_csr(x"305", 29, 1, 0));                                           -- csrrw x0, mtvec, x29
 
+        -- branch comparator corners, every funct3 (straight line, always executed): rs2 = rs1,
+        -- rs2 = rs1 xor 0x8000_0000 (only the sign differs: signed and unsigned order disagree),
+        -- rs2 = rs1 xor (1 << k); the shadow "addi t, t, 1" makes taken / not taken visible
+        for b_i in 0 to 5 loop
+            case b_i is
+                when 0 => f3 := 0;
+                when 1 => f3 := 1;
+                when 2 => f3 := 4;
+                when 3 => f3 := 5;
+                when 4 => f3 := 6;
+                when others => f3 := 7;
+            end case;
+            for pat in 0 to 2 loop
+                st_base := rnd.int(1, N_REG);                                         -- s
+                t_reg   := (st_base mod N_REG) + 1;                                   -- t /= s
+                case pat is
+                    when 0 => emit(enc_i("0010011", 0, st_base, 0, t_reg));           -- addi t, s, 0
+                    when 1 => emit(enc_u(16#80000#, t_reg, "0110111"));               -- lui t, 0x80000
+                              emit(enc_r(0, t_reg, st_base, 4, t_reg));               -- xor t, s, t
+                    when others =>
+                        bit_k := rnd.int(12, 30);
+                        emit(enc_u(2 ** (bit_k - 12), t_reg, "0110111"));            -- lui t, 1 << (k - 12)
+                        emit(enc_r(0, t_reg, st_base, 4, t_reg));                     -- xor t, s, t
+                end case;
+                emit(enc_b(8, st_base, t_reg, f3));                                   -- s vs t
+                emit(enc_i("0010011", 1, t_reg, 0, t_reg));                           -- shadow: addi t, t, 1
+                emit(enc_b(8, t_reg, st_base, f3));                                   -- t vs s (other order)
+                emit(enc_i("0010011", 1, t_reg, 0, t_reg));
+            end loop;
+        end loop;
+
         -- body (stops early enough that the epilogue ends before the handler)
         while n < ROM_SIZE - 48 loop
             kind := rnd.int(0, 121);
@@ -310,7 +346,27 @@ begin
                     when 4 => f3 := 6;
                     when others => f3 := 7;
                 end case;
-                if rnd.bool(0.3) then
+                if rnd.bool(0.25) then
+                    -- operands that differ in exactly one bit (often the sign bit): t = s xor (1 << k)
+                    st_base := rnd.int(0, N_REG);                          -- s
+                    t_reg   := rnd.int(1, N_REG);                          -- t /= s, t /= x0
+                    if t_reg = st_base then t_reg := (t_reg mod N_REG) + 1; end if;
+                    if rnd.bool(0.4) then bit_k := 31; else bit_k := rnd.int(0, 30); end if;
+                    if bit_k <= 10 then
+                        emit(enc_i("0010011", 2 ** bit_k, 0, 0, t_reg));            -- addi t, x0, 1 << k
+                    elsif bit_k = 11 then
+                        emit(enc_i("0010011", 1024, 0, 0, t_reg));                  -- addi t, x0, 1024
+                        emit(enc_r(0, t_reg, t_reg, 0, t_reg));                     -- add t, t, t
+                    else
+                        emit(enc_u(2 ** (bit_k - 12), t_reg, "0110111"));           -- lui t, 1 << (k - 12)
+                    end if;
+                    emit(enc_r(0, t_reg, st_base, 4, t_reg));                       -- xor t, s, t
+                    if rnd.bool then
+                        emit(enc_b(4 * rnd.int(2, 3), st_base, t_reg, f3));
+                    else
+                        emit(enc_b(4 * rnd.int(2, 3), t_reg, st_base, f3));
+                    end if;
+                elsif rnd.bool(0.3) then
                     emit(enc_b(4 * rnd.int(2, 3), rnd.int(0, N_REG), rnd.int(0, N_REG) mod 4, f3));   -- small regs: equal more often
                 else
                     emit(enc_b(4 * rnd.int(2, 3), r_reg, r_reg, f3));
@@ -358,6 +414,13 @@ begin
             elsif kind >= 113 and kind < 114 then                -- read mtvec (only read)
                 emit(enc_csr(x"305", 0, 2, r_reg));
             elsif kind >= 114 and kind < 118 then                -- ecall
+                -- directed context so the F12 corners do not depend on luck
+                case rnd.int(0, 19) is
+                    when 0 to 2 => emit(enc_csr(x"300", 8, 6, 0));             -- csrrsi x0, mstatus, 8: MIE = 1 (irq = 0 here)
+                    when 3 to 5 => emit(enc_s(4 * rnd.int(0, 255), r_reg, 0, 2)); -- sw right before the ecall
+                    when 6 to 7 => emit(enc_j(8, 0));                           -- jal x0, +8: the ecall is skipped
+                    when others => null;
+                end case;
                 emit(ECALL_W);
             elsif kind >= 118 then                               -- fence / fence.i / wfi: no-ops
                 emit(NOPS_SYS(rnd.int(0, NOPS_SYS'length - 1)));
@@ -433,6 +496,10 @@ begin
         variable cnt : count_t := (others => 0);
         type br_array is array (0 to 7) of natural;
         variable br_taken, br_not : br_array := (others => 0);
+        -- branch comparator corners (per funct3): equal operands, signed / unsigned order disagree
+        variable br_eqop, br_mix : br_array := (others => 0);
+        variable br_1bit : br_array := (others => 0);   -- operands differ in exactly one bit
+        variable br_sign_only : natural := 0;            -- ... and that bit is bit 31
 
         impure function csr_read(num : std_logic_vector(11 downto 0)) return word_t is
             variable v : word_t := (others => '0');
@@ -516,6 +583,7 @@ begin
         -- one instruction of the ISA model
         procedure step(w : word_t) is
             variable op  : std_logic_vector(6 downto 0) := w(6 downto 0);
+            variable diff : word_t;
             variable f3  : natural := to_integer(unsigned(w(14 downto 12)));
             variable f7  : natural := to_integer(unsigned(w(31 downto 25)));
             variable rd  : natural := to_integer(unsigned(w(11 downto 7)));
@@ -583,6 +651,13 @@ begin
                 cnt.st := cnt.st + 1;
             elsif op = "1100011" then                                     -- branch
                 note_use(rs1, is_branch => true); note_use(rs2, is_branch => true);
+                if a = b then br_eqop(f3) := br_eqop(f3) + 1; end if;
+                diff := a xor b;
+                if diff /= x"00000000" and (unsigned(diff) and (unsigned(diff) - 1)) = 0 then
+                    br_1bit(f3) := br_1bit(f3) + 1;
+                    if diff(31) = '1' then br_sign_only := br_sign_only + 1; end if;
+                end if;
+                if (signed(a) < signed(b)) /= (unsigned(a) < unsigned(b)) then br_mix(f3) := br_mix(f3) + 1; end if;
                 case f3 is
                     when 0 => taken := a = b;
                     when 1 => taken := a /= b;
@@ -722,8 +797,14 @@ begin
                 tb_check(br_taken(f3) > 0 and br_not(f3) > 0,
                          "coverage: branch funct3=" & integer'image(f3) & " taken " & integer'image(br_taken(f3)) &
                          ", not taken " & integer'image(br_not(f3)));
+                tb_check(br_eqop(f3) > 0 and br_1bit(f3) > 0 and (f3 < 4 or br_mix(f3) > 0),
+                         "coverage: branch funct3=" & integer'image(f3) & " equal operands " & integer'image(br_eqop(f3)) &
+                         ", one-bit difference " & integer'image(br_1bit(f3)) &
+                         ", signed/unsigned order differ " & integer'image(br_mix(f3)));
             end if;
         end loop;
+        tb_info("model branches: operands differing only in bit 31 " & integer'image(br_sign_only));
+        tb_check(br_sign_only > 0, "coverage: branch operands differing only in the sign bit");
         model_ready <= true;
         wait;
     end process model;

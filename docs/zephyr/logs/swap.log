@@ -1,0 +1,4 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+IRQ samples=8192 average 1201 stdev 6.3
+IRQ_P samples=8192 average 1239 stdev 6.5
+SWAP samples=8192 average 74 stdev 0.0

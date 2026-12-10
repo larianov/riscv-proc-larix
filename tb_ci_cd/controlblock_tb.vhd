@@ -11,20 +11,20 @@
 --      into a bubble (an ecall on the wrong path must not trap), and it traps in E whatever
 --      irq_From_Csr is (the CSR block picks mcause)
 --   F3 branch / jump / mret of an instruction move D -> E on each rising edge; FlushE turns the
---      E stage into a bubble; the branch decision is made in E with the E-stage Zero input:
---      beq on Zero = 1, bne on Zero = 0, blt/bltu when slt = 1 (Zero = 0), bge/bgeu when
---      slt = 0 (Zero = 1); jal/jalr always jump
+--      E stage into a bubble; the branch condition (beq..bgeu, per funct3) is computed by the
+--      datapath comparator and arrives as br_taken: a branch in E jumps iff br_taken = 1,
+--      br_taken means nothing for a non-branch in E (no jump); jal/jalr always jump.
+--      (The comparator itself is checked at core level: core_tb, every funct3 taken / not taken.)
 --   F4 PCsrc priority: 10 TRAP, else 11 mret in E, else 01 taken branch / jump in E, else 00
 --   F5 MRET output = mret in E (drives the CSR block in E)
 --   F6 Mem_Write = MemWrite of the instruction in M: D -> E -> M, cleared by FlushE (into E) and
 --      FlushM (into M, trap cancels the instruction in E)
 --   F7 synchronous reset empties E and M (PCsrc 00, Mem_Write 0, MRET 0), also mid-run
 --   F8 an illegal instruction never jumps, stores or traps (ebreak, sret, ...)
--- Checking: reference decode from riscv_ref_pkg (README table), branch decision written as an
--- explicit per-instruction table (not the RTL's xor formula), a 2-register E/M model.
+-- Checking: reference decode from riscv_ref_pkg (README table), a 2-register E/M model.
 -- Every cycle: inputs driven C_TCO after the rising edge, all outputs checked before the next one.
 -- Stimulus: examples, every opcode x funct3 with random other fields, then random cycles with
--- random Zero / flushes / irq_From_Csr / ValidE and occasional reset.
+-- random br_taken / flushes / irq_From_Csr / ValidE and occasional reset.
 -- E1 wrong PCsrc prediction, E2 wrong Mem_Write prediction must be caught.
 --------------------------------------------------------------------------------
 library ieee;
@@ -51,7 +51,7 @@ architecture sim of controlblock_tb is
     signal done        : boolean := false;
     signal rst         : std_logic := '1';
     signal instrD      : word_t := (others => '0');
-    signal zero        : std_logic := '0';
+    signal br_taken    : std_logic := '0';
     signal irq_From_Csr, ValidE : std_logic := '0';
     signal FlushE, FlushM : std_logic := '0';
     signal Illegal, RegWrite, BSrc, Mem_Write, JalrReg, TRAP, CSWrite, MRET : std_logic;
@@ -65,12 +65,12 @@ begin
     watchdog : tb_watchdog(done, 20 ms);
 
     dut : entity work.controlblock
-        port map(clk => clk, rst => rst, instrD => instrD, zero => zero, Illegal => Illegal,
+        port map(clk => clk, rst => rst, instrD => instrD, Illegal => Illegal,
                  RegWrite => RegWrite, ASrc => ASrc, BSrc => BSrc, ImmSrc => ImmSrc,
                  alu_control => alu_control, PCsrc => PCsrc, Result_Src => Result_Src,
                  Mem_Write => Mem_Write, irq_From_Csr => irq_From_Csr, TRAP => TRAP,
                  CSRop => CSRop, CSWrite => CSWrite, MRET => MRET, JalrReg => JalrReg,
-                 FlushE => FlushE, ValidE => ValidE, FlushM => FlushM);
+                 FlushE => FlushE, ValidE => ValidE, FlushM => FlushM, br_taken => br_taken);
 
     stimulus : process
         -- E / M stage model: what the control path must remember about older instructions
@@ -87,19 +87,13 @@ begin
         variable pcsrc_hits : count_array := (others => 0);
         variable n_mw, n_mw_flushE, n_mw_flushM, n_trap_bubble, n_rst_mid, n_br_e : natural := 0;
         variable n_ecall_trap, n_ecall_flushed, n_ecall_irq : natural := 0;
+        variable n_br_t, n_br_n, n_nobr_t : natural := 0;   -- branch in E taken / not, br_taken = 1 without a branch
 
-        -- is a branch/jump in E taken? (README "Branch taken", stated per instruction)
-        function taken(s : stage_t; z : std_logic) return boolean is
+        -- does the instruction in E redirect the PC? (jump always, branch iff its condition holds)
+        function taken(s : stage_t; bt : std_logic) return boolean is
         begin
             if s.jump = '1' then return true; end if;
-            if s.branch /= '1' then return false; end if;
-            case s.f3 is
-                when 0     => return z = '1';         -- beq: a - b = 0
-                when 1     => return z = '0';         -- bne
-                when 4 | 6 => return z = '0';         -- blt / bltu: slt = 1 -> result /= 0
-                when 5 | 7 => return z = '1';         -- bge / bgeu: slt = 0
-                when others => return false;
-            end case;
+            return s.branch = '1' and bt = '1';
         end function;
 
         -- one clock cycle: drive inputs after the edge, check outputs, then the model takes the edge
@@ -111,7 +105,7 @@ begin
             variable exp_mw   : std_logic;
             variable exp, got : std_logic_vector(22 downto 0);
         begin
-            instrD <= w; zero <= z; irq_From_Csr <= i; ValidE <= v;
+            instrD <= w; br_taken <= z; irq_From_Csr <= i; ValidE <= v;
             FlushE <= fe; FlushM <= fm; rst <= r;
             wait for C_TCO;
 
@@ -126,7 +120,14 @@ begin
                 exp_pc := "00";
             end if;
             if v = '0' and i = '1' then n_trap_bubble := n_trap_bubble + 1; end if;
-            if e_st.branch = '1' then n_br_e := n_br_e + 1; end if;
+            if e_st.branch = '1' then
+                n_br_e := n_br_e + 1;
+                if trap_e = '0' and e_st.mret = '0' then
+                    if z = '1' then n_br_t := n_br_t + 1; else n_br_n := n_br_n + 1; end if;
+                end if;
+            elsif e_st.jump = '0' and z = '1' and trap_e = '0' and e_st.mret = '0' then
+                n_nobr_t := n_nobr_t + 1;
+            end if;
             if e_st.ecall = '1' then
                 n_ecall_trap := n_ecall_trap + 1;
                 if i = '1' and v = '1' then n_ecall_irq := n_ecall_irq + 1; end if;
@@ -135,7 +136,7 @@ begin
             if corrupt_pc then exp_pc := not exp_pc; end if;
             if corrupt_mw then exp_mw := not exp_mw; end if;
             tb_check_equal(TRAP, trap_e, "TRAP irq_From_Csr/ValidE=" & to_str(i) & to_str(v) & " E instr=" & to_str(e_st.w));
-            tb_check_equal(PCsrc, exp_pc, "PCsrc, E instr=" & to_str(e_st.w) & " zero=" & to_str(z) & " trap=" & to_str(trap_e));
+            tb_check_equal(PCsrc, exp_pc, "PCsrc, E instr=" & to_str(e_st.w) & " br_taken=" & to_str(z) & " trap=" & to_str(trap_e));
             tb_check_equal(MRET, e_st.mret, "MRET, E instr=" & to_str(e_st.w));
             tb_check_equal(Mem_Write, exp_mw, "Mem_Write (store in M)");
             pcsrc_hits(to_integer(unsigned(PCsrc))) := pcsrc_hits(to_integer(unsigned(PCsrc))) + 1;
@@ -238,7 +239,7 @@ begin
         cycle(x"30200073", '1', '0', '0', '0', '0', '1');
         cycle(x"008000EF", '0', '0', '0', '0', '0', '1');
 
-        tb_info("T1: each example followed by bubbles, with Zero = 0 and 1");
+        tb_info("T1: each example followed by bubbles, with br_taken = 0 and 1");
         for k in EXAMPLES'range loop
             for z in 0 to 1 loop
                 quiet(EXAMPLES(k));
@@ -312,13 +313,16 @@ begin
                 ", store flushed into E/M " & integer'image(n_mw_flushE) & "/" & integer'image(n_mw_flushM) &
                 ", irq on a bubble " & integer'image(n_trap_bubble) & ", reset mid-run " & integer'image(n_rst_mid) &
                 ", ecall traps " & integer'image(n_ecall_trap) & " (with irq " & integer'image(n_ecall_irq) &
-                "), ecall flushed " & integer'image(n_ecall_flushed));
+                "), ecall flushed " & integer'image(n_ecall_flushed) & ", branch in E with br_taken 1/0 " &
+                integer'image(n_br_t) & "/" & integer'image(n_br_n) & ", br_taken = 1 without a branch " &
+                integer'image(n_nobr_t));
         for k in 0 to 3 loop
             tb_check(pcsrc_hits(k) > 0, "coverage: PCsrc value " & integer'image(k) & " never produced");
         end loop;
         tb_check(n_mw > 0 and n_mw_flushE > 0 and n_mw_flushM > 0 and n_trap_bubble > 0 and n_rst_mid > 0 and n_br_e > 0,
                  "coverage: a pipeline case was never produced");
         tb_check(n_ecall_trap > 0 and n_ecall_flushed > 0 and n_ecall_irq > 0, "coverage: ecall cases");
+        tb_check(n_br_t > 0 and n_br_n > 0 and n_nobr_t > 0, "coverage: branch / br_taken cases");
 
         if G_INJECT then
             quiet(x"008000EF");                       -- jal now in E

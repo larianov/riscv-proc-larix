@@ -1,0 +1,29 @@
+*** Booting Zephyr OS build v4.5.0-6191-gc22f7f2ba5f1 ***
+Time Measurements for scalable wait queues
+Timing results: Clock frequency: 50 MHz
+------------------------------------
+Add threads of decreasing priority
+    Minimum :     209 cycles (   4180 nsec)
+    Maximum :     893 cycles (  17860 nsec)
+    Average :     717 cycles (  14340 nsec)
+    Std Deviation:     113 cycles (   2260 nsec)
+------------------------------------
+Remove threads of decreasing priority
+    Minimum :     193 cycles (   3860 nsec)
+    Maximum :     751 cycles (  15020 nsec)
+    Average :     457 cycles (   9140 nsec)
+    Std Deviation:     111 cycles (   2220 nsec)
+------------------------------------
+Add threads of increasing priority
+    Minimum :     209 cycles (   4180 nsec)
+    Maximum :     930 cycles (  18600 nsec)
+    Average :     720 cycles (  14400 nsec)
+    Std Deviation:     160 cycles (   3200 nsec)
+------------------------------------
+Remove threads of increasing priority
+    Minimum :     193 cycles (   3860 nsec)
+    Maximum :     656 cycles (  13120 nsec)
+    Average :     462 cycles (   9240 nsec)
+    Std Deviation:     101 cycles (   2020 nsec)
+===================================================================
+PROJECT EXECUTION SUCCESSFUL

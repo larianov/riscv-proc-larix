@@ -4,13 +4,12 @@ use ieee.numeric_std.all;
 
 entity cpu is
     port(
-        clk     : in  std_logic;
-        rst     : in  std_logic;
-        Illegal : out std_logic;
-        irq     : in  std_logic;
-        RezOUT  : out std_logic_vector(31 downto 0);
-        tx      : out std_logic;
-        rx      : in std_logic;
+        clk     : in    std_logic;
+        rst     : in    std_logic;
+        Illegal : out   std_logic;
+        irq     : in    std_logic;
+        tx      : out   std_logic;
+        rx      : in    std_logic;
         pins    : inout std_logic_vector(31 downto 0));
 end entity cpu;
 
@@ -30,7 +29,7 @@ architecture RTL of cpu is
     signal MEMRAM        : std_logic_vector(31 downto 0);
     signal MEMROM        : std_logic_vector(31 downto 0);
     signal RDsel_To_Mux  : std_logic_vector(2 downto 0);
-    signal WeCLINT         : std_logic_vector(3 downto 0);
+    signal WeCLINT       : std_logic_vector(3 downto 0);
     signal Clint_RD      : std_logic_vector(31 downto 0);
     signal mtip_ALARM    : std_logic;
     signal msip_IRQ_SOFT : std_logic;
@@ -40,12 +39,11 @@ architecture RTL of cpu is
     signal RE_UART       : std_logic;
     signal WE_GPIO       : std_logic;
     signal MEMGPIO       : std_logic_vector(31 downto 0);
-    
-    
+
 begin
     unifiedmem_inst : entity work.unifiedmem
         generic map(
-            size   => 16384
+            size => 32768
         )
         port map(
             PC        => PC_s,
@@ -91,7 +89,7 @@ begin
             PC         => PC_FOR_MMIO,
             address    => rez,
             WE3M_1     => WE3M_1,
-            WE_2      => WE_UART,
+            WE_2       => WE_UART,
             We_3       => open,
             We3_4      => WeCLINT,
             We_5       => WE_GPIO,
@@ -140,7 +138,7 @@ begin
         );
     UartBus_inst : entity work.UartBus
         generic map(
-            freq              => 25_000_000,
+            freq              => 50_000_000,
             baud              => 115_200,
             amm_data_bits     => 8,
             amm_stop_bits     => 1,
@@ -160,7 +158,7 @@ begin
             RE      => RE_UART,
             address => rez
         );
-    
+
     gpio_inst : entity work.gpio
         port map(
             clk     => clk,
@@ -171,5 +169,4 @@ begin
             WE      => WE_GPIO,
             address => rez
         );
-    RezOUT <= rez;
 end architecture RTL;

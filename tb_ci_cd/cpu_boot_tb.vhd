@@ -10,7 +10,7 @@
 --   F3 loads read the ROM through the data port; RAM stores/loads with byte lanes merge
 --      correctly (sw, then sb and sh into the same word); misaligned lh reads 0
 --   F4 a store to the ROM range is dropped: ROM unchanged, and the RAM word it aliases
---      (byte address / 4 mod 16384, the RAM size in cpu.vhd: 0x8000_1000 for 0x1000) is not
+--      (byte address / 4 mod 32768 words, the RAM size in cpu.vhd: 0x8000_1000 for 0x1000) is not
 --      clobbered (the testbench preloads it with a sentinel)
 --   F5 the program reaches the halt loop at 0x8000_0080 and stays there (no register writes)
 --   F6 reset in the middle of a run (in the halt loop and in the middle of the program)
@@ -23,7 +23,7 @@
 --   0C addi x9,x0,0x123    x9  = 0x123             40 lbu x16,0x105(x8)   x16 = 0x23
 --   10 sw  x9,0x100(x8)                            44 lh  x17,0x107(x8)   misaligned: x17 = 0
 --   14 lw  x10,0x100(x8)   x10 = 0x123             48 lb  x18,0x104(x8)   x18 = FFFFFFFF
---   18 sw  x9,0(x6)        store to ROM: dropped   4C..7C add x0,xN,x0    N = 5..17: xN on RezOUT
+--   18 sw  x9,0(x6)        store to ROM: dropped   4C..7C add x0,xN,x0    N = 5..17: rd = x0, no write
 --   1C lw  x11,0(x6)       x11 = 800002B7          80 beq x0,x0,0         halt at 0x8000_0080
 --   20 lui x19,0x80001     x19 = 0x8000_1000 (RAM word 1024 = alias of 0x1000)
 --   24 lw  x13,0(x19)      x13 = sentinel, not clobbered by the store to ROM
@@ -34,8 +34,7 @@
 -- port, so the write port and the PC are read with VHDL-2008 external names (white-box, read
 -- only; PC = fetch-stage PC, the memories are synchronous). No timing is assumed (pipeline latency, stalls and flushes are free); a missing,
 -- extra, duplicated or wrong write fails, and so does a run that does not finish in time.
--- Not checked: RezOUT (M-stage ALU result, no architectural meaning in a pipeline) and Illegal
--- (decode-stage flag, also set for pipeline bubbles; see controlblock_tb).
+-- Not checked: Illegal (decode-stage flag, also set for pipeline bubbles; see controlblock_tb).
 -- E1 wrong register write prediction must be caught.
 --------------------------------------------------------------------------------
 library ieee;
@@ -85,13 +84,12 @@ architecture sim of cpu_boot_tb is
     signal done    : boolean := false;
     signal rst     : std_logic := '1';
     signal Illegal : std_logic;
-    signal rez     : word_t;
 begin
     clock    : tb_clock(clk, C_PERIOD, run);
     watchdog : tb_watchdog(done, 100 us);
 
     dut : entity work.cpu
-        port map(clk => clk, rst => rst, Illegal => Illegal, irq => '0', RezOUT => rez,
+        port map(clk => clk, rst => rst, Illegal => Illegal, irq => '0',
                  tx => open, rx => '1',   -- UART line idle
                  pins => open);           -- GPIO pins unused
 

@@ -23,7 +23,7 @@ entity ControlUnit is
         JalrReg     : out std_logic;
         Jump        : out std_logic;
         DefineRead  : out std_logic;
-        rs2         :in std_logic_vector(4 downto 0);
+        rs2         : in std_logic_vector(4 downto 0);
         Ecall       : out STD_LOGIC
     );
 end entity ControlUnit;
