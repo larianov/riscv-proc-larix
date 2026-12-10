@@ -117,7 +117,7 @@ begin
             Alu_Result_M => Alu_Result_M,
             OutP         => INPUT_SRC_ARD
         );
-    MuxHazardForwarding_inst : entity work.MuxHazardForwarding
+    MuxHazardForwarding_inst_B : entity work.MuxHazardForwarding
         port map(
             S            => ForwardBE,
             Orig         => RD2E,
