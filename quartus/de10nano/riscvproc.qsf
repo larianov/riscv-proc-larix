@@ -128,7 +128,7 @@ set_location_assignment PIN_Y18 -to pins[27]
 set_location_assignment PIN_Y17 -to pins[28]
 set_location_assignment PIN_AB25 -to pins[29]
 set_location_assignment PIN_AB26 -to pins[30]
-set_location_assignment PIN_Y11 -to pins[31]
+set_location_assignment PIN_AH17 -to pins[31]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to clk
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to rst
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to rx

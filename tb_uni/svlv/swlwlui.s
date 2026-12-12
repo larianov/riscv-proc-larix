@@ -9,5 +9,11 @@ lh x4, 18(x3)
 sb x1, 25(x3)
 lb x5, 25(x3)
 
-loop: 
+loop:  
     j loop
+
+
+
+
+lui x1, 0x80000
+jalr x0 10(x1) 

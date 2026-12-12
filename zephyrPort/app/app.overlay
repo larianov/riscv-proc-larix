@@ -1,0 +1,25 @@
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+/ {
+    leds {
+        compatible = "gpio-leds";
+        morse_led: led_0 {
+            gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>; 
+        };
+    };
+
+    buttons {
+        compatible = "gpio-keys";
+        polling-mode;
+        debounce-interval-ms = <5>;
+
+        main_btn: btn_0 {
+            gpios = <&gpio0 31 GPIO_ACTIVE_LOW>;
+            zephyr,code = <INPUT_BTN_0>;
+        };
+    };
+
+    aliases {
+        led0 = &morse_led;
+        button0 = &main_btn;
+    };
+};

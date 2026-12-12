@@ -3,6 +3,7 @@ CompileFlags:
   Add:
     - -Wno-unknown-warning-option
     - -Wno-unknown-argument
+    - -std=c++20
   Remove:
     - -fno-printf-return-value
     - -fno-reorder-functions
