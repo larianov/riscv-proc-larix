@@ -72,11 +72,13 @@ model). Preview images: `chromium --headless --screenshot --window-size=3000,180
 | `rtl/core/control/`  | controlblock, ControlUnit (instruction decoder) |
 | `tb_ci_cd/`  | Automatic tests, one per block, run by CI |
 | `tb_zephyr/` | Zephyr smoke test on the whole CPU in GHDL (`smoke/` app, `cpu_zephyr_tb`), run by CI |
-| `tb_uni/beforeweek6/` | Old testbenches for the university task (fibonacci program in `hex.hex`), not run by CI |
+| `tb_uni/` | University tasks, not run by CI: `beforeweek6/` (fibonacci program in `hex.hex`, `cpu_fib_tb`) and small programs (`irq/`, `jalr/`, `pipeling/`, `svlv/`) that run from the boot ROM in `observable.vhd` for looking at waveforms; `script.sh` assembles one into `boot.hex` |
+| `bootC/` | Boot ROM UART loader (C), its build scripts and `loader/` (Pico USB-UART bridge, `uart.sh`), see [UART loader](#uart-loader-bootc) |
+| `zephyrPort/` | Zephyr port (`riscv-port/`: board `de10`, SoC, drivers), the application `app/` and the benchmark scripts `bench/`, see [Zephyr](#zephyr) |
+| `benches/` | Results of the Zephyr kernel test suites and benchmarks |
 | `docs/`      | Interactive schematic `cpu.html` + preview images; `docs/single_cycle/`: archived single-cycle docs |
 | `ip/uart_vhdl/` | UART core, imported from its own project (MIT, own README): `rtl/` is used by `UartBus` |
-| `quartus/`   | Quartus project |
-| `outdated/`  | Old, unused files |
+| `quartus/`   | Quartus projects, one per board: `de10lite/` and `de10nano/` (each with its `.qsf`, `.sdc` and `boot_rom.mif`) |
 
 ## Supported instructions
 
@@ -157,7 +159,7 @@ has one cycle of latency. The pipeline hides it without extra stalls:
 - **Stores** write on the edge at the end of M, as before. Reading a word in the same edge it is written is
   unspecified (old or new value).
 
-`quartus/riscvproc.sdc` constrains `clk` to 20 ns (50 MHz), the clock the UART generics in `cpu.vhd` assume.
+`quartus/de10lite/riscvproc.sdc` and `quartus/de10nano/riscvproc.sdc` constrain `clk` to 20 ns (50 MHz), the clock the UART generics in `cpu.vhd` assume.
 
 ## Block reference
 
@@ -239,7 +241,7 @@ Shift amount is `B[4:0]`. Unknown codes give 0.
 
 | Block | File | What it does |
 |-------|------|--------------|
-| `bootrom` | `bootrom.vhd` | 64-word ROM loaded from `boot.hex`. Two synchronous (registered) read ports: instruction (by `PC`) and data (by address). |
+| `bootrom` | `bootrom.vhd` | 256-word (1 KiB) ROM in `cpu.vhd` (generic `size`, entity default 64). In simulation loaded from `boot.hex`, in Quartus initialised from `boot_rom.mif` (`ram_init_file`), see [Boot and memory map](#boot-and-memory-map). Two synchronous (registered) read ports: instruction (by `PC`) and data (by address). |
 | `unifiedmem` | `unifiedmem.vhd` | 32 768-word (128 KiB) RAM in `cpu.vhd` (generic `size`, entity default 16 384), holds code and data; starts all zero, no file is loaded (generic `size` only). Synchronous (registered) instruction and data reads and byte-enable write, all on the rising edge. |
 | `Clint` | `Clint.vhd` | Core-local interruptor: 64-bit `mtime` counter, `mtimecmp`, `msip`; drives `mtip_ALARM` and `msip_IRQ_SOFT` into the core, see [CLINT](#clint-clintvhd). |
 | `UartBus` | `UartBus.vhd` | Bus adapter around the UART core of `ip/uart_vhdl/rtl/` (generics in `cpu.vhd`: `freq` 50 MHz, 115 200 baud, 8 data bits, 1 stop bit, no parity, FIFOs of 16). Drives `tx`, reads `rx`, see [UART](#uart-uartbusvhd). |
@@ -293,7 +295,14 @@ output is not used. In `docs/cpu.html` the five assignments are drawn as one blo
 
 ## Boot and memory map
 
-On reset the PC is `0x0000_1000`, the start of the boot ROM (`bootrom.vhd`, loaded from `boot.hex`):
+On reset the PC is `0x0000_1000`, the start of the boot ROM (`bootrom.vhd`). What is in the ROM depends on where
+the CPU runs:
+
+- **On the FPGA** the ROM holds the UART loader from [`bootC/`](bootC/) (`start.S` + `boot.c`, built for
+  `0x1000`, at most 256 words). Quartus takes it from `boot_rom.mif` (the `ram_init_file` attribute in
+  `bootrom.vhd`), one copy in each project folder `quartus/de10lite/` and `quartus/de10nano/`.
+- **In simulation** `cpu.vhd` opens `boot.hex` from the directory the simulation runs in. The CPU-level tests
+  (`tb_ci_cd/boot.hex`, also copied by `tb_zephyr/run.sh`) use two instructions that jump straight into the RAM:
 
 ```
 0x1000: 800002B7   lui  x5, 0x80000
@@ -301,10 +310,33 @@ On reset the PC is `0x0000_1000`, the start of the boot ROM (`bootrom.vhd`, load
 ```
 
 The program itself lives in the unified RAM (`unifiedmem.vhd`, 128 KiB), which holds both instructions and data.
-The RAM is no longer initialised from a file: it starts all zero, so a program has to be written into it some other
-way: there is no hardware loader yet; in simulation the CPU-level testbenches write `hex.hex` into it during reset
-through the cpu's own store path (core store port forced → MMIO → `unifiedmem`). `cpu.vhd` opens only `boot.hex`, from the directory
-the simulation runs in.
+The RAM is not initialised from a file: it starts all zero. On the board the loader writes the program into it; in
+simulation the CPU-level testbenches write `hex.hex` into it during reset through the cpu's own store path (core
+store port forced → MMIO → `unifiedmem`).
+
+### UART loader (`bootC/`)
+
+The loader sets `sp` to `0x8002_0000` (top of the RAM) and repeats, over the UART (115 200 baud, 8N1, all words
+little-endian):
+
+1. sends `0x27` (ready),
+2. receives the magic word `0xA55AAA55`, else back to 1,
+3. receives the word count *n*, then *n* words, and stores them from `0x8000_0000` on,
+4. receives the CRC-32 (polynomial `0xEDB88320`, the gzip CRC) of those bytes; on a mismatch back to 1,
+5. sends `0x72` (done), waits until the TX FIFO is empty, runs `fence.i` and jumps to `0x8000_0000`.
+
+Build and load:
+
+```sh
+bootC/build.sh                                       # boot.elf / boot.hex / boot.bin (riscv32-none-elf gcc via nix)
+bootC/mif.sh                                         # boot_rom.mif for Quartus (copy it into the quartus/<board>/ folder)
+bootC/loader/rp2040_bridge/uart.sh /dev/ttyACM0 app.bin   # send a raw binary, then print the board output
+```
+
+`uart.sh` builds the frame (magic, count, data, CRC from `gzip`) and reports `OK` on `0x72`, or a CRC / magic
+error when the loader answers `0x27` again. `bootC/loader/rp2040_bridge/` is the firmware for a Raspberry Pi Pico
+used as the USB-to-UART adapter (USB CDC ↔ `uart0` on GPIO 0/1, 115 200 baud); its tools are in
+`bootC/loader/shell.nix`. The binary's size must be a multiple of 4 bytes.
 
 `MMIO.vhd` decodes addresses:
 
@@ -479,6 +511,11 @@ passes except `test_cpu_idle` and `test_cpu_idle_atomic`, see [Known gaps](#know
 `app_kernel` and `kernel_latency` do not fit into the RAM, and the SMP, userspace and ARM-only benchmarks cannot
 run on this CPU.
 
+The application in [`zephyrPort/app/`](zephyrPort/app/) (C++20, full libc++) is a Morse decoder: a button on
+GPIO pin 31 (active low, `gpio-keys` in polling mode, 5 ms debounce) is read by `ButtonS`, `Time_Signals_Converter`
+turns press / release times into dots and dashes, `FromSigToUart` prints the decoded letters on the UART, and the LED
+on GPIO pin 2 follows the button. The button and the LED are set in `app.overlay` (aliases `button0` / `led0`).
+
 ## Run the tests
 
 ```sh
@@ -586,17 +623,13 @@ framing error is stored. The UART core is verified by its own regression in `ip/
 nothing.
 
 CI (`.github/workflows/ci.yml`) runs on every push / pull request: `tb_ci_cd/run.sh` (including the docs check), the
-UART core regression (`ip/uart_vhdl/sim/run_ghdl.sh`), the synthesis check (`tb_ci_cd/synth_check.sh`) and the
-fibonacci test.
+UART core regression (`ip/uart_vhdl/sim/run_ghdl.sh`) and the synthesis check (`tb_ci_cd/synth_check.sh`), plus the
+Zephyr smoke test in two jobs: `zephyr-build` (`tb_zephyr/build.sh`) and `zephyr-sim` (`tb_zephyr/run.sh`).
 
 ## Known gaps
 
 Things that are not in step with the RTL yet:
 
-- `unifiedmem` has no init file and there is no hardware loader, so on the FPGA the RAM starts all zero and the boot
-  ROM jumps into an empty RAM. Only the testbenches put a program there.
-- `quartus/riscvproc.qsf` no longer names `riscvproc.sdc` (`SDC_FILE`); the Timing Analyzer still picks up
-  `<revision>.sdc` by default.
 - `wfi` is a no-op, so the CPU never waits for an interrupt: Zephyr's idle thread spins, and the `kernel_context`
   tests `test_cpu_idle` / `test_cpu_idle_atomic` fail: `k_cpu_idle()` returns before the timer interrupt
   ("The CPU was waken spuriously too many times").
