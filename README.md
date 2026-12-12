@@ -74,8 +74,8 @@ model). Preview images: `chromium --headless --screenshot --window-size=3000,180
 | `tb_zephyr/` | Zephyr smoke test on the whole CPU in GHDL (`smoke/` app, `cpu_zephyr_tb`), run by CI |
 | `tb_uni/` | University tasks, not run by CI: `beforeweek6/` (fibonacci program in `hex.hex`, `cpu_fib_tb`) and small programs (`irq/`, `jalr/`, `pipeling/`, `svlv/`) that run from the boot ROM in `observable.vhd` for looking at waveforms; `script.sh` assembles one into `boot.hex` |
 | `bootC/` | Boot ROM UART loader (C), its build scripts and `loader/` (Pico USB-UART bridge, `uart.sh`), see [UART loader](#uart-loader-bootc) |
-| `zephyrPort/` | Zephyr port (`riscv-port/`: board `de10`, SoC, drivers), the application `app/` and the benchmark scripts `bench/`, see [Zephyr](#zephyr) |
-| `benches/` | Results of the Zephyr kernel test suites and benchmarks |
+| `zephyrPort/` | Zephyr port (`riscv-port/`: board `de10`, SoC, drivers), the application `app/` and the benchmark scripts `bench/` (`build_all.sh`, `run_board.py`), see [Zephyr](#zephyr) |
+| `docs/zephyr/` | Zephyr benchmark results `benchmarks.md` and the raw UART logs from the board `logs/` |
 | `docs/`      | Interactive schematic `cpu.html` + preview images; `docs/single_cycle/`: archived single-cycle docs |
 | `ip/uart_vhdl/` | UART core, imported from its own project (MIT, own README): `rtl/` is used by `UartBus` |
 | `quartus/`   | Quartus projects, one per board: `de10lite/` and `de10nano/` (each with its `.qsf`, `.sdc` and `boot_rom.mif`) |
@@ -491,7 +491,14 @@ so its source must drop it.
 The CPU runs Zephyr (v4.5.0-6191-gc22f7f2ba5f1, tickless): board `de10`, SoC, UART and GPIO drivers in
 [`zephyrPort/riscv-port/`](zephyrPort/riscv-port/), loaded into RAM over the UART by the boot ROM loader
 ([`bootC/`](bootC/)). Measured on the board at 50 MHz; a cycle is a CPU clock (the CLINT `mtime` counts every
-clock). All tables, the setup and how to reproduce: [`docs/zephyr/benchmarks.md`](docs/zephyr/benchmarks.md).
+clock).
+
+Benchmarks: every benchmark of `zephyr/tests/benchmarks` that can run on this CPU (latency_measure, swap,
+sys_kernel, Thread-Metric, sched, the ready / wait queue variants, timeout_mgmt, memory allocators, posix threads,
+data structures, footprints), built by [`zephyrPort/bench/build_all.sh`](zephyrPort/bench/build_all.sh) and run on
+the board by [`zephyrPort/bench/run_board.py`](zephyrPort/bench/run_board.py). All tables, the setup and how to
+reproduce: [`docs/zephyr/benchmarks.md`](docs/zephyr/benchmarks.md); raw UART logs:
+[`docs/zephyr/logs/`](docs/zephyr/logs/) (`summary.txt` lists the result of every run). The main numbers:
 
 | What | Result |
 |---|---|
@@ -506,7 +513,7 @@ clock). All tables, the setup and how to reproduce: [`docs/zephyr/benchmarks.md`
 | Thread-Metric preemptive scheduling, per 30 s | ≈ 7.17 M |
 | Kernel image with threads, timers, sems, mutexes, heap, work queue, libc | 35 780 B of the 128 KiB RAM |
 
-Kernel test suites ([`benches/`](benches/)): `kernel_common` passes all 12 suites (74 tests); `kernel_context`
+Kernel test suites (logs: [`kernel_common.log`](docs/zephyr/logs/kernel_common.log), [`kernel_context.log`](docs/zephyr/logs/kernel_context.log)): `kernel_common` passes all 12 suites (74 tests); `kernel_context`
 passes except `test_cpu_idle` and `test_cpu_idle_atomic`, see [Known gaps](#known-gaps).
 `app_kernel` and `kernel_latency` do not fit into the RAM, and the SMP, userspace and ARM-only benchmarks cannot
 run on this CPU.
